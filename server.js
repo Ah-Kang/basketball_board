@@ -58,7 +58,7 @@ const server = createServer(async (req, res) => {
     res.setHeader("X-Content-Type-Options", "nosniff");
   }
   if (req.method === "GET" && parsed.pathname === "/api/session") {
-    sendJson(res, { required: false, configured: auth.configured, signupEnabled: auth.signupEnabled, user: auth.user(req) });
+    sendJson(res, { required: false, configured: auth.configured, signupEnabled: auth.signupEnabled, user: await auth.user(req) });
     return;
   }
   if (req.method === "POST" && ["/api/login", "/api/signup", "/api/logout"].includes(parsed.pathname)) {
@@ -69,7 +69,7 @@ const server = createServer(async (req, res) => {
       sendJson(res, { error: "잘못된 요청입니다." }, 403); return;
     }
     if (parsed.pathname === "/api/logout") {
-      res.setHeader("Set-Cookie", auth.logout(req));
+      res.setHeader("Set-Cookie", await auth.logout(req));
       sendJson(res, { ok: true }); return;
     }
     let body = "";
@@ -86,12 +86,12 @@ const server = createServer(async (req, res) => {
     return;
   }
   if (parsed.pathname.startsWith("/api/analytics") || parsed.pathname === "/api/admin/analytics") {
-    await analytics.handle(req, res, parsed.pathname, auth.user(req), async () => [...await readEvents(), ...await games.list()]); return;
+    await analytics.handle(req, res, parsed.pathname, await auth.user(req), async () => [...await readEvents(), ...await games.list()]); return;
   }
   if (parsed.pathname === "/api/games" || parsed.pathname.startsWith("/api/games/") || parsed.pathname === "/api/me/games") {
-    await handleGames(req, res, parsed.pathname, auth.user(req), games); return;
+    await handleGames(req, res, parsed.pathname, await auth.user(req), games); return;
   }
-  if (parsed.pathname.startsWith("/api/") && parsed.pathname !== "/api/events" && !auth.user(req)) {
+  if (parsed.pathname.startsWith("/api/") && parsed.pathname !== "/api/events" && !await auth.user(req)) {
     sendJson(res, { error: "로그인이 필요합니다." }, 401); return;
   }
 
@@ -101,7 +101,7 @@ const server = createServer(async (req, res) => {
   }
 
   if (["/api/me/profile", "/api/me/activities"].includes(parsed.pathname)) {
-    const member = auth.user(req);
+    const member = await auth.user(req);
     if (!member?.id) { sendJson(res, {error:"프로필을 사용하려면 로그인해 주세요."}, 401); return; }
     try {
       if (req.method === "GET") {

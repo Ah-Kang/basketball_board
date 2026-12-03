@@ -1,5 +1,42 @@
 # 무료 배포
 
+## Cloudflare 운영 (2026-12-03)
+
+현재 웹 주소: https://basketball-cafe-board.asdfuffu.workers.dev
+
+검증 기록 (한국 시간 2026-12-03 14:22): BDR 14:15/14:20, NSB 교류전 14:16/14:21, NSB 게스트 14:17/14:22의 연속 예약 실행이 성공했다. 마지막 주기에서 18/17/18개 유효 일정을 저장했고 Supabase의 Cloudflare 저장 행 및 앱 응답을 대조했다. 지난 카페 일정은 0개였다. Mac LaunchAgent는 disable 및 bootout 완료했다. 실제 앱에서 회원가입/로그인 유지/경기 등록/신청/승인/취소/로그아웃을 검증한 뒤 테스트 계정과 경기/신청을 제거했다. 자동 테스트 39개가 통과했다.
+
+- 웹 정적 파일과 API는 Cloudflare Workers에서 제공한다. Render를 경유하지 않는다.
+- `cloudflare/collector.js`는 공개 목록을 HTTP로 요청한다. Chromium, 카페 로그인, 저장 쿠키를 사용하지 않는다. BDR Dilr는 매시 0/5/10/...분, NSB 교류전 428은 1/6/11/...분, NSB 게스트 34는 2/7/12/...분에 실행한다. 각 게시판은 5분 간격이며 처음 20개 제목을 읽는다. 모든 과거 글을 수집하는 것은 아니다.
+- 제목과 링크에서 날짜/시간/지역을 분류해 기존 Supabase `events`에 저장한다. 본문/연락처/중복 raw는 저장하지 않는다. 권한 제한이나 차단은 우회하지 않고 실패 상태를 남긴다. 실패하거나 첫 페이지에서 사라졌다는 이유만으로 기존 미래 일정을 삭제하지 않는다.
+- 한국 날짜 기준 지난 카페 일정은 BDR 수집 주기에서 정리한다. 자체 등록 경기와 신청 기록은 삭제 대상이 아니다.
+- 기존 계정, 경기, 신청, 프로필, 분석 데이터는 Supabase에 유지한다. 로그인 세션과 분석 동의 상태, 수집 실행 기록만 Cloudflare D1 `basketball-board-state`에 저장한다. 로그인 쿠키는 HttpOnly/Secure이며 D1에는 원본 토큰 대신 해시를 저장한다. 만료된 상태는 주기적으로 정리한다.
+- `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `ADMIN_EMAILS`는 Worker Secrets로만 등록한다. `.env`, `.dev.vars`, `.wrangler` 및 인증 정보를 Git에 넣지 않는다.
+- 확인된 관리자 계정으로 로그인한 뒤 `/api/collector`에서 게시판별 `attempted_at`, `succeeded_at`, `ok`, 저장 개수를 볼 수 있다. `ok=0`이면 마지막 성공 시각이 있더라도 최근 수집은 실패한 것이다. 날짜를 알 수 없는 제목은 제외된다.
+- 예약 설정 전파에는 최대 15분이 걸릴 수 있다. 설정 등록 성공만으로 수집 검증이 끝난 것은 아니다. D1 실행 기록과 Supabase `collected_by_user_id=cloudflare`, `collected_at`을 함께 확인한다.
+
+### 배포 및 확인
+
+```sh
+npm ci
+npm run test:cloudflare
+npm run cloudflare:migrate
+npm run cloudflare:deploy
+# 필요한 세 값이 설정된 .env를 사용하며 값은 출력하지 않는다.
+node --env-file=.env scripts/cloudflare-secrets.js
+npx wrangler d1 execute basketball-board-state --remote --command='SELECT * FROM collector_reports ORDER BY board;'
+```
+
+`wrangler.jsonc`에는 이 계정의 Worker/D1 식별자가 들어 있다. 다른 계정으로 복제할 때 새 D1을 만들고 식별자를 바꾼다. 초기 기존 Supabase 테이블 설정은 아래 SQL 안내를 따른다. 이 배포는 CLI 수동 배포이며 GitHub push만으로 Cloudflare에 자동 반영되지는 않는다.
+
+### 무료 한도 및 운영
+
+- Workers Free는 하루 100,000회 요청, 호출당 CPU 10ms 제한이 있다. 네트워크 응답을 기다리는 시간은 CPU 시간과 다르다. 정적 파일 요청은 무료/무제한이다. 게시판 3개의 예약 호출은 정상 운영 시 하루 864회다.
+- D1 Free는 하루 5백만 행 읽기/10만 행 쓰기, 전체 5GB 제한이다. 이 앱의 로그인 및 분석 세션 갱신도 이 사용량에 포함된다. 사용자가 늘면 사용량을 재검토한다.
+- Supabase 무료 용량/사용량 한도는 별도로 적용된다. 무료 계정의 서비스 중지나 외부 카페 정책 변경까지 방지할 수는 없다. 무제한 또는 무중단 운영을 보장하지 않는다.
+- Cloudflare 자동 수집의 반복 성공을 확인한 뒤 Mac LaunchAgent를 disable/bootout한다. Mac 종료와 무관하게 Cloudflare 예약은 실행된다. Render Free는 복구용으로 남기되 자동 수집은 계속 비활성화한다.
+- 공식 안내: https://developers.cloudflare.com/workers/platform/pricing/ 및 https://developers.cloudflare.com/d1/platform/pricing/
+
 ## 자체 경기 등록과 신청
 
 - `supabase/native-games.sql`을 SQL Editor에서 실행한 뒤 서버 코드를 배포한다. `native_games`와 `game_applications`는 카페 수집용 `events`와 분리한다. 수집기가 자체 등록 글을 덮어쓰거나 카페 지난 일정 정리로 신청 기록을 삭제하지 않는다.
@@ -32,7 +69,7 @@ Render Free의 웹 자동 수집은 계속 꺼둔다. GitHub Actions 수동 실�
 
 ### Cloudflare 판단
 
-당장은 Render + Supabase를 유지한다. 공개 제목이어도 현재 목록 추출은 Chromium 렌더링을 쓰므로 Workers로 그대로 옮길 수 없다. HTTP 목록만으로 두 카페 수집이 안정적인지 확인한 뒤 수집기만 Workers Cron으로 옮기는 것이 다음 단계다. Browser Run 무료 실행 시간만으로 5분 간격 운영이 가능하다고 가정하지 않는다. 서비스 전체 이전이나 유료 가입은 하지 않았다.
+이 항목은 초기 검토 기록이다. 현재는 HTTP 공개 목록 수집이 확인되어 위의 Cloudflare 운영 구성을 사용한다. 아래 Render/Mac 및 쿠키 기반 설명은 이전 구성의 복구 참고용이며 현재 운영 안내보다 우선하지 않는다.
 
 ---
 

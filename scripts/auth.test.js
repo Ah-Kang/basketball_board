@@ -4,11 +4,11 @@ import { createAuth } from "../lib/auth.js";
 
 const env = { NODE_ENV: "production", SUPABASE_URL: "https://example.supabase.co", SUPABASE_SERVICE_ROLE_KEY: "test-only", ALLOWED_EMAILS: "owner@example.com" };
 const mock = async url => new Response(JSON.stringify(url.includes("/token?") ? { access_token: "test-token", expires_in: 60 } : { email: "owner@example.com", email_confirmed_at: "2026-10-21" }), { status: 200 });
-test("production is private even without settings", () => {
+test("production is private even without settings", async () => {
   const auth = createAuth({ env: { NODE_ENV: "production" } });
   assert.equal(auth.required, true);
   assert.equal(auth.configured, false);
-  assert.equal(auth.user({ headers: {} }), null);
+  assert.equal(await auth.user({ headers: {} }), null);
 });
 test("uninvited users cannot authenticate", async () => {
   const auth = createAuth({ env, request: () => { throw new Error("Should not contact auth provider"); } });
@@ -22,17 +22,17 @@ test("verified login uses secure opaque cookies; expires and logs out", async ()
   assert.match(result.cookie, /HttpOnly; SameSite=Strict; Max-Age=60; Secure/);
   assert.doesNotMatch(result.cookie, /test-token/);
   const req = { headers: { cookie: result.cookie.split(";")[0] } };
-  assert.equal(auth.user(req).email, "owner@example.com");
+  assert.equal((await auth.user(req)).email, "owner@example.com");
   time = 60_001;
-  assert.equal(auth.user(req), null);
+  assert.equal(await auth.user(req), null);
   const second = await auth.login("owner@example.com", "test");
   const nextReq = { headers: { cookie: second.cookie.split(";")[0] } };
-  assert.match(auth.logout(nextReq), /Max-Age=0/);
-  assert.equal(auth.user(nextReq), null);
+  assert.match(await auth.logout(nextReq), /Max-Age=0/);
+  assert.equal(await auth.user(nextReq), null);
 });
 test("forged cookies, wrong passwords and unconfirmed users are denied", async () => {
   const auth = createAuth({ env, request: async () => new Response("{}", { status: 400 }) });
-  assert.equal(auth.user({ headers: { cookie: "__Host-basketball_session=forged" } }), null);
+  assert.equal(await auth.user({ headers: { cookie: "__Host-basketball_session=forged" } }), null);
   assert.equal((await auth.login("owner@example.com", "wrong")).status, 401);
   const unconfirmed = createAuth({ env, request: async url => new Response(JSON.stringify(url.includes("/token?") ? {access_token: "test"} : {email: "owner@example.com"})) });
   assert.equal((await unconfirmed.login("owner@example.com", "test")).status, 403);
@@ -60,7 +60,7 @@ test("public signup creates a confirmed account and immediately establishes a se
   assert.equal(result.status,200);
   assert.equal(calls[0].body.email_confirm,true);
   assert.equal(calls[0].body.email,'new@example.com');
-  assert.equal(auth.user({headers:{cookie:result.cookie.split(';')[0]}}).email,'new@example.com');
+  assert.equal((await auth.user({headers:{cookie:result.cookie.split(';')[0]}})).email,'new@example.com');
 });
 
 test("invalid or duplicate signup cannot log in or modify an existing account", async () => {
