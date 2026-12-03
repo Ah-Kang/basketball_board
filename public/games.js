@@ -9,13 +9,14 @@ async function api(path,body) {
   return data;
 }
 export function setupGames({regions,onLogin,onChanged}) {
-  let user=null,generation=0,pendingGame=null,mineGeneration=0;
+  let user=null,generation=0,pendingGame=null,mineGeneration=0,mineView='applications';
   const dialog=document.createElement('dialog');dialog.className='native-dialog';
   dialog.setAttribute('aria-labelledby','nativeTitle');document.body.append(dialog);
-  const management=document.createElement('div');management.className='native-management';
-  document.querySelector('.member-panel').prepend(management);
+  const management=document.createElement('dialog');management.className='native-dialog';
+  management.setAttribute('aria-labelledby','mineTitle');document.body.append(management);
+  management.addEventListener('click',event=>{if(event.target===management)management.close();});
   const listNotice=document.createElement('p');listNotice.className='native-notice';listNotice.setAttribute('role','status');document.querySelector('.filters').after(listNotice);
-  function login(id=null) {pendingGame=id;dialog.close();onLogin('경기 등록과 신청은 로그인 후 이용해 주세요.');}
+  function login(id=null) {pendingGame=id;dialog.close();management.close();onLogin('경기 등록과 신청은 로그인 후 이용해 주세요.');}
   function shell(title,body) {
     generation++;
     dialog.innerHTML=`<header><h2 id="nativeTitle">${escape(title)}</h2><button type="button" class="native-close" aria-label="닫기">×</button></header>${body}<p class="native-message" role="status"></p>`;
@@ -107,24 +108,32 @@ export function setupGames({regions,onLogin,onChanged}) {
   }
   async function refreshMine() {
     const currentUser=user?.id,currentMine=++mineGeneration;
-    management.replaceChildren();
-    const heading=document.createElement('h2');heading.textContent='내 경기와 신청';management.append(heading);
-    const refresh=document.createElement('button');refresh.type='button';refresh.className='native-secondary';refresh.textContent='내역 새로고침';refresh.onclick=()=>refreshMine();management.append(refresh);
-    if(!currentUser){const loginButton=document.createElement('button');loginButton.textContent='로그인';loginButton.onclick=()=>login();management.append(loginButton);return;}
+    const view=mineView;
+    const counts=document.querySelectorAll('[data-game-count]');
+    counts.forEach(node=>{node.textContent=currentUser?'…':'0';});
+    management.innerHTML=`<header><h2 id="mineTitle">${view==='hosted'?'등록한 경기':'신청한 경기'}</h2><button type="button" class="native-close" aria-label="닫기">×</button></header><button type="button" class="native-secondary" data-reload-mine>새로고침</button><div class="mine-history" aria-live="polite"><p class="empty-state">불러오는 중이에요.</p></div>`;
+    management.querySelector('.native-close').onclick=()=>management.close();
+    management.querySelector('[data-reload-mine]').onclick=()=>{void refreshMine();};
+    const content=management.querySelector('.mine-history');
+    if(!currentUser){content.replaceChildren();return;}
     try {
       const data=await api('/api/me/games');if(user?.id!==currentUser||currentMine!==mineGeneration)return;
-      for(const [title,rows] of [['등록한 경기',data.hosted.map(game=>({game,status:game.status}))],['신청한 경기',data.applications]]) {
-        const h=document.createElement('h3');h.textContent=title;management.append(h);
-        if(!rows.length){const p=document.createElement('p');p.textContent='아직 내역이 없습니다.';management.append(p);}
-        for(const row of rows) {const b=document.createElement('button');b.type='button';b.className='native-history';b.innerHTML=`<strong>${escape(row.game.title)}</strong><span>${escape(row.game.date)} · ${escape(statuses[row.status])}</span>`;b.onclick=()=>open(gameId(row.game.id));management.append(b);}
-      }
-    }catch(error){if(user?.id===currentUser&&currentMine===mineGeneration){const p=document.createElement('p');p.textContent=error.message;management.append(p);}}
+      counts.forEach(node=>{node.textContent=data[node.dataset.gameCount].length;});
+      content.replaceChildren();
+      const rows=view==='hosted'?data.hosted.map(game=>({game,status:game.status})):data.applications;
+      if(!rows.length){const p=document.createElement('p');p.className='empty-state';p.textContent=view==='hosted'?'아직 등록한 경기가 없어요.':'아직 신청한 경기가 없어요.';content.append(p);}
+      for(const row of rows) {const b=document.createElement('button');b.type='button';b.className='native-history';b.innerHTML=`<strong>${escape(row.game.title)}</strong><span>${escape(row.game.date)} · ${escape(statuses[row.status]||row.status)}</span>`;b.onclick=()=>{management.close();void open(gameId(row.game.id));};content.append(b);}
+    }catch(error){if(user?.id===currentUser&&currentMine===mineGeneration){counts.forEach(node=>{node.textContent='—';});const p=document.createElement('p');p.className='empty-state';p.textContent=error.message;content.replaceChildren(p);}}
   }
+  document.querySelectorAll('[data-member-action="hosted"],[data-member-action="applications"]').forEach(button=>{button.onclick=()=>{
+    if(!user){login();return;}
+    mineView=button.dataset.memberAction;void refreshMine();management.showModal();
+  };});
   document.querySelectorAll('[data-register]').forEach(button=>{button.onclick=()=>editor();});
   document.querySelector('[data-mobile-tab="profile"]').addEventListener('click',()=>{void refreshMine();});
   return {
     open,
-    setUser(value) {user=value||null;dialog.close();void refreshMine();if(user&&pendingGame){const id=pendingGame;pendingGame=null;void open(id);}},
+    setUser(value) {user=value||null;dialog.close();management.close();void refreshMine();if(user&&pendingGame){const id=pendingGame;pendingGame=null;void open(id);}},
     async list() {try{const rows=await api('/api/games');listNotice.textContent='';return rows;}catch{listNotice.textContent='자체 경기 목록에 연결하지 못했습니다.';return [];}}
   };
 }

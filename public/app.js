@@ -1,4 +1,4 @@
-import {loadMember,clearMember,attachActivityActions} from './members.js';
+import {loadMember,clearMember,attachActivityActions,setupMemberActions} from './members.js';
 import {setupGames} from './games.js';
 import {compareEvents} from './event-order.js';
 import {koreaToday, monthCells, weekCells, recommendEvents, groupCourts} from './ui-events.js';
@@ -144,8 +144,8 @@ async function initializeSession() {
   loginScreen.hidden = true;
   document.getElementById("app").hidden = false;
   signedIn = Boolean(session.user);
-  logoutButton.hidden = false;
-  logoutButton.textContent = signedIn ? "로그아웃" : "로그인";
+  logoutButton.hidden = !signedIn;
+  document.getElementById('memberAccountNotice').textContent='';
   loadMember(session.user);
   nativeUI.setUser(session.user);
   await loadEvents();
@@ -176,7 +176,7 @@ logoutButton.addEventListener("click", async () => {
     const response = await fetch("/api/logout", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
     if (!response.ok) throw new Error();
     clearMember(); await initializeSession();
-  } catch { els.syncStatus.textContent = "로그아웃하지 못했습니다. 다시 시도해 주세요."; }
+  } catch { document.getElementById('memberAccountNotice').textContent = "로그아웃하지 못했습니다. 다시 시도해 주세요."; }
 });
 
 async function loadEvents() {
@@ -338,6 +338,7 @@ function render() {
   renderHome(events);
   const saved = state.events.filter(event=>bookmarks.has(event.id)).sort(compareEvents);
   document.getElementById('savedCount').textContent = `${saved.length}개`;
+  document.getElementById('profileSavedCount').textContent = saved.length;
   renderEventCards(document.getElementById('savedList'),saved,'저장한 경기가 없어요. 경기의 북마크를 눌러 관심 경기를 모아보세요.');
   icons();
 }
@@ -713,6 +714,7 @@ function setMobileTab(tabName = "home") {
 }
 
 const nativeUI = setupGames({regions:provinceCityMap,onLogin:requireLogin,onChanged:loadEvents});
+setupMemberActions({login:requireLogin,saved:()=>setMobileTab('saved')});
 document.querySelector('.member-panel').hidden=true;
 icons();
 initializeSession().catch(() => {
