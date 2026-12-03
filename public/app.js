@@ -101,22 +101,27 @@ const loginForm = document.getElementById("loginForm");
 const logoutButton = document.getElementById("logoutButton");
 const signupToggle = document.getElementById("signupToggle");
 let signupMode = false;
+let signupEnabled = false;
+let authConfigured = false;
+const signupUnavailable=()=>!signupEnabled ? '현재 회원가입을 받지 않고 있습니다.' : !authConfigured ? '회원가입 설정을 준비 중입니다.' : '';
 function setSignupMode(value) {
   signupMode = value;
   document.getElementById("loginTitle").textContent = value ? "바스켓 회원가입" : "바스켓에 로그인";
   document.getElementById("loginDescription").textContent = value ? "이메일과 비밀번호만 입력하면 바로 시작할 수 있어요." : "이메일 계정으로 로그인해 주세요.";
   document.getElementById("loginSubmit").textContent = value ? "가입하고 바로 시작하기" : "로그인";
-  signupToggle.textContent = value ? "이미 계정이 있나요? 로그인" : "처음 오셨나요? 회원가입";
+  signupToggle.textContent = value ? "이미 계정이 있나요? 로그인" : "회원가입";
+  document.getElementById('loginSubmit').disabled=value&&Boolean(signupUnavailable());
   loginForm.elements.password.autocomplete = value ? "new-password" : "current-password";
   loginForm.elements.password.minLength = value ? 8 : 1;
   loginForm.elements.password.maxLength = 128;
   loginForm.elements.password.placeholder = value ? "8자 이상" : "";
   loginForm.elements.password.value = "";
-  loginMessage.textContent = "";
+  loginMessage.textContent = value ? signupUnavailable() : '';
 }
 signupToggle.addEventListener("click", () => setSignupMode(!signupMode));
 
 function requireLogin(message = "") {
+  setSignupMode(false);
   document.querySelectorAll('dialog[open]').forEach(dialog=>dialog.close());
   clearMember();
   sessionReady = false;
@@ -129,13 +134,20 @@ function requireLogin(message = "") {
   document.getElementById("app").hidden = true;
   loginScreen.hidden = false;
   loginMessage.textContent = message;
+  window.scrollTo({top:0,behavior:'instant'});
+}
+
+function requireSignup() {
+  requireLogin();
+  setSignupMode(true);
 }
 
 async function initializeSession() {
   const response = await fetch("/api/session");
   if (!response.ok) throw new Error("로그인 상태를 확인할 수 없습니다.");
   const session = await response.json();
-  signupToggle.hidden = !session.signupEnabled;
+  signupEnabled = Boolean(session.signupEnabled);
+  authConfigured = Boolean(session.configured);
   if (session.required && !session.user) {
     requireLogin(session.configured ? "" : "로그인 설정을 준비 중입니다.");
     return;
@@ -153,6 +165,7 @@ async function initializeSession() {
 
 loginForm.addEventListener("submit", async event => {
   event.preventDefault();
+  if(signupMode&&signupUnavailable()){loginMessage.textContent=signupUnavailable();return;}
   const submit = document.getElementById("loginSubmit");
   submit.disabled = true;
   signupToggle.disabled = true;
@@ -168,7 +181,7 @@ loginForm.addEventListener("submit", async event => {
     setSignupMode(false);
     await initializeSession();
   } catch (error) { loginMessage.textContent = error.message; }
-  finally { submit.disabled = false; signupToggle.disabled = false; }
+  finally { submit.disabled = signupMode&&Boolean(signupUnavailable()); signupToggle.disabled = false; }
 });
 logoutButton.addEventListener("click", async () => {
   if (!signedIn) { requireLogin(); return; }
@@ -714,7 +727,7 @@ function setMobileTab(tabName = "home") {
 }
 
 const nativeUI = setupGames({regions:provinceCityMap,onLogin:requireLogin,onChanged:loadEvents});
-setupMemberActions({login:requireLogin,saved:()=>setMobileTab('saved')});
+setupMemberActions({login:requireLogin,signup:requireSignup,saved:()=>setMobileTab('saved')});
 document.querySelector('.member-panel').hidden=true;
 icons();
 initializeSession().catch(() => {

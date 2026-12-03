@@ -1,14 +1,14 @@
 const labels={interested:'관심',applied:'신청 기록',attended:'참여 기록',cancelled:'취소'};
 let generation=0;
 let memberUser=null;
-let actions={login:()=>{},saved:()=>{}};
+let actions={login:()=>{},signup:()=>{},saved:()=>{}};
 const icon=name=>`<i data-lucide="${name}" aria-hidden="true"></i>`;
 const menu=(action,name,label,count='')=>`<button class="profile-menu-row" type="button" data-member-action="${action}">${icon(name)}<span>${label}</span>${count}${icon('chevron-right')}</button>`;
 const panel=document.createElement('section');
 panel.className='member-panel';
 panel.setAttribute('aria-label','내 프로필');
 panel.innerHTML=`<div class="profile-heading"><div class="profile-avatar">${icon('user-round')}</div><div><h2 id="profileName">반가워요, 플레이어</h2><p id="profileSubtitle" class="muted">오늘도 함께 뛰어요</p></div><button id="editProfile" class="icon-button" type="button" aria-label="프로필 수정" title="프로필 수정" hidden>${icon('sliders-horizontal')}</button></div>
-<button id="memberLogin" class="member-primary profile-login" type="button">로그인 / 회원가입</button>
+<div id="memberAuth" class="profile-auth"><button id="memberLogin" class="member-primary" type="button">로그인</button><button id="memberSignup" class="profile-signup" type="button">회원가입</button></div>
 <section class="profile-section" aria-labelledby="myBasketballTitle"><h3 id="myBasketballTitle">내 농구</h3>
 ${menu('applications','calendar-days','신청한 경기','<small data-game-count="applications">0</small>')}
 ${menu('hosted','plus','등록한 경기','<small data-game-count="hosted">0</small>')}
@@ -57,10 +57,11 @@ function renderIdentity(profile={}) {
   document.getElementById('profileName').textContent=memberUser ? profile.nickname||'바스켓 플레이어' : '반가워요, 플레이어';
   document.getElementById('profileSubtitle').textContent=memberUser ? profile.region||'오늘도 함께 뛰어요' : '오늘도 함께 뛰어요';
   document.getElementById('editProfile').hidden=!memberUser;
-  document.getElementById('memberLogin').hidden=Boolean(memberUser);
+  document.getElementById('memberAuth').hidden=Boolean(memberUser);
 }
 export function setupMemberActions(value) {actions=value;}
 document.getElementById('memberLogin').onclick=()=>actions.login();
+document.getElementById('memberSignup').onclick=()=>actions.signup();
 document.getElementById('editProfile').onclick=()=>profileDialog.showModal();
 panel.addEventListener('click',event=>{
   const action=event.target.closest('[data-member-action]')?.dataset.memberAction;
