@@ -1,5 +1,6 @@
 import {loadMember,clearMember,attachActivityActions} from './members.js';
 import {setupGames} from './games.js';
+import {compareEvents} from './event-order.js';
 
 const typeLabels = {
   pickup: "픽업",
@@ -360,10 +361,10 @@ function renderSelectedDay(events) {
   const targetKey = isoDate(targetDate);
   const dayEvents = events
     .filter((event) => isHome ? event.date >= isoDate(new Date()) : event.date === targetKey)
-    .sort((a, b) => `${a.date}${a.startTime}`.localeCompare(`${b.date}${b.startTime}`));
+    .sort(compareEvents);
 
   els.selectedTitle.textContent = isHome ? "참여할 수 있는 경기" : "선택한 날의 경기";
-  els.selectedDate.textContent = isHome ? "오늘부터 · 가까운 날짜순" : dateLabelFormatter.format(targetDate);
+  els.selectedDate.textContent = isHome ? "오늘부터" : dateLabelFormatter.format(targetDate);
   els.resultCount.textContent = `${dayEvents.length}개`;
   renderEventCards(els.eventList, dayEvents, "조건에 맞는 경기가 없어요. 날짜나 지역 필터를 바꿔보세요.");
 }
