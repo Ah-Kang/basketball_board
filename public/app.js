@@ -1,7 +1,7 @@
 import {loadMember,clearMember,attachActivityActions,setupMemberActions} from './members.js';
 import {setupGames} from './games.js';
 import {compareEvents} from './event-order.js';
-import {koreaToday, monthCells, weekCells, recommendEvents, groupCourts} from './ui-events.js';
+import {koreaToday, monthCells, weekCells, recommendEvents, groupCourts, eventSourceLabel} from './ui-events.js';
 import {personalizedEvents} from './preferences.js';
 
 const typeLabels = {
@@ -439,7 +439,7 @@ function renderEventCards(container, events, emptyMessage) {
       <h3>${escapeHtml(event.title)}</h3>
       <p class="event-time">${escapeHtml(event.date)} · ${event.startTime === "00:00" && event.endTime === "00:00" ? "시간 확인 필요" : `${escapeHtml(event.startTime)}–${escapeHtml(event.endTime)}`}</p>
       <p class="event-place">${escapeHtml([event.area, event.venue].filter(Boolean).join(" · "))}</p>
-      <div class="card-footer"><span>${isNative ? formatFee(event.fee) : '원문에서 확인'}</span><span class="badge ${event.status !== 'open' ? 'closed' : ''}">${event.status === 'open' ? '모집 중' : event.status === 'cancelled' ? '경기 취소' : '마감'}</span></div>
+      <div class="card-footer"><span class="card-origin">${isNative ? formatFee(event.fee) : `원문에서 확인<span class="card-source">${escapeHtml(eventSourceLabel(event))}</span>`}</span><span class="badge ${event.status !== 'open' ? 'closed' : ''}">${event.status === 'open' ? '모집 중' : event.status === 'cancelled' ? '경기 취소' : '마감'}</span></div>
     `;
     card.addEventListener("click", () => {
       window.dispatchEvent(new CustomEvent("game-click", {detail:{eventId:event.id}}));

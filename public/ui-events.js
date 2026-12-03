@@ -1,3 +1,11 @@
+export function eventSourceLabel(event) {
+  if(event.sourceKind==='native')return '바스켓';
+  const name=String(event.sourceCafe||'').trim();
+  if(/BDR|동아리\s*농구/i.test(name))return 'BDR';
+  if(/NSB|농심|콘로우|cornrow/i.test(name))return 'NSB 농심';
+  return name||'카페';
+}
+
 export function koreaToday(now = new Date()) {
   return new Intl.DateTimeFormat('en-CA', {timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'}).format(now);
 }
