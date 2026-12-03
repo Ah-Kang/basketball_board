@@ -7,6 +7,7 @@ create table if not exists public.profiles (
   position text not null default '' check (position in ('', 'guard', 'forward', 'center', 'any')),
   skill text not null default '' check (skill in ('', 'beginner', 'intermediate', 'advanced')),
   bio text not null default '' check (char_length(bio) <= 300),
+  preferences jsonb not null default '{}'::jsonb check (jsonb_typeof(preferences) = 'object' and pg_column_size(preferences) <= 8192),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );

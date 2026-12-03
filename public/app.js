@@ -2,6 +2,7 @@ import {loadMember,clearMember,attachActivityActions,setupMemberActions} from '.
 import {setupGames} from './games.js';
 import {compareEvents} from './event-order.js';
 import {koreaToday, monthCells, weekCells, recommendEvents, groupCourts} from './ui-events.js';
+import {personalizedEvents} from './preferences.js';
 
 const typeLabels = {
   pickup: "픽업",
@@ -82,6 +83,8 @@ const els = {
 };
 
 const icons = () => window.lucide?.createIcons();
+let memberProfile=null;
+const personalTab=document.createElement('button');personalTab.type='button';personalTab.dataset.discovery='personal';personalTab.textContent='맞춤';personalTab.hidden=true;personalTab.setAttribute('aria-pressed','false');document.querySelector('.discovery-tabs').prepend(personalTab);
 const bookmarks = new Set();
 try {
   const saved = JSON.parse(localStorage.getItem('basket-saved-events') || '[]');
@@ -142,7 +145,7 @@ function requireSignup() {
   setSignupMode(true);
 }
 
-async function initializeSession() {
+async function initializeSession({onboard=false}={}) {
   const response = await fetch("/api/session");
   if (!response.ok) throw new Error("로그인 상태를 확인할 수 없습니다.");
   const session = await response.json();
@@ -158,9 +161,10 @@ async function initializeSession() {
   signedIn = Boolean(session.user);
   logoutButton.hidden = !signedIn;
   document.getElementById('memberAccountNotice').textContent='';
-  loadMember(session.user);
+  const memberReady=loadMember(session.user,{onboard});
   nativeUI.setUser(session.user);
   await loadEvents();
+  await memberReady;
 }
 
 loginForm.addEventListener("submit", async event => {
@@ -177,9 +181,10 @@ loginForm.addEventListener("submit", async event => {
     });
     const result = await response.json();
     if (!response.ok) throw new Error(result.error || "로그인하지 못했습니다.");
+    const onboard=signupMode;
     loginForm.reset();
     setSignupMode(false);
-    await initializeSession();
+    await initializeSession({onboard});
   } catch (error) { loginMessage.textContent = error.message; }
   finally { submit.disabled = signupMode&&Boolean(signupUnavailable()); signupToggle.disabled = false; }
 });
@@ -468,18 +473,32 @@ function regionalEvents() {
 }
 
 function currentCourts() {
-  return groupCourts(regionalEvents().map(event=>({...event,...getEventRegion(event)})));
+  const events=regionalEvents().map(event=>({...event,...getEventRegion(event)}));
+  const courts=groupCourts(memberProfile?.preferences?.completed?personalizedEvents(events,homeProfile()):events);
+  return courts;
+}
+
+function homeProfile() {
+  if(state.filters.province==='all'||!memberProfile)return memberProfile;
+  // A manually selected region takes precedence over saved regions.
+  return {...memberProfile,preferences:{...memberProfile.preferences,regions:[]}};
+}
+
+function homeRecommendations() {
+  if(state.discovery==='personal')return personalizedEvents(regionalEvents().map(event=>({...event,...getEventRegion(event)})),homeProfile());
+  return recommendEvents(regionalEvents(),state.discovery).sort(compareEvents);
 }
 
 function renderHome() {
   const region = [state.filters.province === 'all' ? '전국' : state.filters.province,state.filters.city === 'all' ? '전체' : state.filters.city].join(' ');
   document.querySelector('#homeRegion span').textContent = region;
-  const titles = {today:'오늘의 추천 경기',weekend:'주말에 함께 뛰어요',beginner:'가볍게 시작하는 농구'};
-  const reasons = {today:'오늘 저녁 · 시작 전 경기',weekend:'이번 토요일과 일요일',beginner:'초급 참여 가능으로 안내된 경기'};
+  const titles = {personal:`${memberProfile?.nickname||'플레이어'}님을 위한 경기`,today:'오늘의 추천 경기',weekend:'주말에 함께 뛰어요',beginner:'가볍게 시작하는 농구'};
+  const preferenceRegions=memberProfile?.preferences?.regions?.map(r=>`${r.province} ${r.city}`).join(' · ');
+  const reasons = {personal:state.filters.province==='all'?preferenceRegions||'지역 전체':'선택한 지역',today:'오늘 저녁 · 시작 전 경기',weekend:'이번 토요일과 일요일',beginner:'초급 참여 가능으로 안내된 경기'};
   document.getElementById('recommendTitle').textContent = titles[state.discovery];
-  document.getElementById('recommendReason').textContent = `${region} · ${reasons[state.discovery]}`;
+  document.getElementById('recommendReason').textContent = state.discovery==='personal'?reasons.personal:`${region} · ${reasons[state.discovery]}`;
   document.querySelectorAll('[data-discovery]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.discovery===state.discovery)));
-  const recommended = recommendEvents(regionalEvents(),state.discovery).sort(compareEvents).slice(0,3);
+  const recommended = homeRecommendations().slice(0,3);
   renderEventCards(document.getElementById('recommendations'),recommended,'조건에 맞는 추천 경기가 없어요. 다른 지역이나 날짜의 일정을 확인해보세요.');
   renderCourts(document.getElementById('courtList'),currentCourts().slice(0,2));
 }
@@ -634,7 +653,7 @@ document.getElementById("goToday").addEventListener("click", () => {
   window.scrollTo({top:0,behavior:'instant'});
 });
 document.getElementById("browseSchedule").addEventListener("click", () => {
-  const first=recommendEvents(regionalEvents(),state.discovery).sort(compareEvents)[0];
+  const first=homeRecommendations()[0];
   state.selectedDate=first?.date || koreaToday();state.month=new Date(`${state.selectedDate.slice(0,7)}-01T12:00:00`);
   state.filters.type='all';setMobileTab('events');
 });
@@ -727,7 +746,14 @@ function setMobileTab(tabName = "home") {
 }
 
 const nativeUI = setupGames({regions:provinceCityMap,onLogin:requireLogin,onChanged:loadEvents});
-setupMemberActions({login:requireLogin,signup:requireSignup,saved:()=>setMobileTab('saved')});
+setupMemberActions({login:requireLogin,signup:requireSignup,saved:()=>setMobileTab('saved'),home:()=>setMobileTab('home'),regions:provinceCityMap,profileChanged:profile=>{
+  const wasPersonalized=Boolean(memberProfile?.preferences?.completed);
+  memberProfile=profile;
+  personalTab.hidden=!profile?.preferences?.completed;
+  if(profile?.preferences?.completed&&!wasPersonalized)state.discovery='personal';
+  if(!profile?.preferences?.completed&&state.discovery==='personal')state.discovery='today';
+  renderHome();icons();
+}});
 document.querySelector('.member-panel').hidden=true;
 icons();
 initializeSession().catch(() => {

@@ -1,7 +1,10 @@
+import {setupOnboarding} from './onboarding.js';
+
 const labels={interested:'관심',applied:'신청 기록',attended:'참여 기록',cancelled:'취소'};
 let generation=0;
 let memberUser=null;
-let actions={login:()=>{},signup:()=>{},saved:()=>{}};
+let profileData={},onboarding;
+let actions={login:()=>{},signup:()=>{},saved:()=>{},profileChanged:()=>{}};
 const icon=name=>`<i data-lucide="${name}" aria-hidden="true"></i>`;
 const menu=(action,name,label,count='')=>`<button class="profile-menu-row" type="button" data-member-action="${action}">${icon(name)}<span>${label}</span>${count}${icon('chevron-right')}</button>`;
 const panel=document.createElement('section');
@@ -16,6 +19,7 @@ ${menu('saved','bookmark','관심 경기','<small id="profileSavedCount">0</smal
 ${menu('activities','calendar-days','카페 활동 기록')}
 </section>
 <section class="profile-section" aria-labelledby="profileSettingsTitle"><h3 id="profileSettingsTitle">설정</h3>
+${menu('preferences','sliders-horizontal','맞춤 추천 설정')}
 <div class="profile-menu-row profile-unavailable"><span>관심 조건 알림</span><small>준비중</small></div>
 <div class="profile-theme"><div class="profile-setting-label">${icon('moon')}<span id="themeLabel">화면 모드</span></div><div class="theme-options" role="group" aria-labelledby="themeLabel"><label><input type="radio" name="themePreference" value="system">기기 설정</label><label><input type="radio" name="themePreference" value="light">기본</label><label><input type="radio" name="themePreference" value="dark">다크</label></div></div>
 ${menu('privacy','user-round','개인정보 및 이용 안내')}
@@ -46,6 +50,9 @@ const activityDialog=sheet('카페 활동 기록',`<div class="member-activity-h
 <p id="activityNotice" class="member-help" role="status"></p><p id="memberCounts"></p><div id="memberActivities"></div>`);
 const privacyDialog=sheet('개인정보 및 이용 안내',`<div class="profile-privacy"><h3>계정과 프로필</h3><p>로그인 정보는 계정 인증에 사용됩니다. 닉네임, 활동 지역, 포지션, 실력, 자기소개와 카페 활동 기록은 본인에게만 표시됩니다.</p><h3>경기 등록과 신청</h3><p>등록한 경기 정보는 다른 이용자에게 공개됩니다. 등록자가 제공한 연락처는 로그인한 이용자에게 표시되며, 참가 신청 시 이름과 남길 말이 경기 등록자에게 전달됩니다.</p><h3>관심 경기와 화면 설정</h3><p>관심 경기와 화면 모드는 현재 브라우저에 저장됩니다. 다른 기기와 자동으로 동기화되지 않습니다.</p><h3>선택적 이용 분석</h3><p>동의한 경우에만 클릭한 경기와 활성 이용 시간을 분석용으로 수집합니다. 분석 데이터는 30일간 보관하며, 이름·이메일·IP는 분석 DB에 저장하지 않습니다. 마이의 이용 분석 설정에서 동의를 변경할 수 있습니다.</p><h3>외부 카페</h3><p>외부 카페 경기는 원문에서 신청해 주세요. 카페 활동 기록을 변경해도 실제 신청이나 취소가 되지는 않습니다.</p></div>`);
 const nav=document.createElement('button');
+const preferencePrivacy=document.createElement('section');
+preferencePrivacy.innerHTML='<h3>맞춤 추천</h3><p>선택한 활동 지역·경기 종류·요일·시간대와 농구 수준을 계정에 저장해 경기와 농구장 추천에 사용합니다. 포지션은 프로필에 보관됩니다. 마이의 맞춤 추천 설정에서 언제든 변경할 수 있습니다.</p>';
+privacyDialog.querySelector('.profile-privacy').append(preferencePrivacy);
 nav.type='button';nav.dataset.mobileTab='profile';nav.setAttribute('aria-pressed','false');
 nav.innerHTML='<i data-lucide="user-round" aria-hidden="true"></i><span>마이</span>';
 document.querySelector('.mobile-tabs').append(nav);
@@ -59,14 +66,32 @@ function renderIdentity(profile={}) {
   document.getElementById('editProfile').hidden=!memberUser;
   document.getElementById('memberAuth').hidden=Boolean(memberUser);
 }
-export function setupMemberActions(value) {actions=value;}
+function acceptProfile(profile) {
+  profileData=profile;renderIdentity(profile);
+  for(const key of ['nickname','region','position','skill','bio'])form.elements[key].value=profile[key]||'';
+  actions.profileChanged(profile);
+}
+export function setupMemberActions(value) {
+  actions=value;
+  onboarding=setupOnboarding({regions:value.regions,onSave:async input=>{
+    const current=generation;
+    const profile=await api('/api/me/profile',input);
+    if(current!==generation)throw new Error('로그인 상태가 변경되었습니다. 다시 로그인해 주세요.');
+    acceptProfile(profile);actions.home();
+  }});
+}
 document.getElementById('memberLogin').onclick=()=>actions.login();
 document.getElementById('memberSignup').onclick=()=>actions.signup();
-document.getElementById('editProfile').onclick=()=>profileDialog.showModal();
+document.getElementById('editProfile').onclick=()=>{if(form.hidden)profileDialog.showModal();else onboarding.open(profileData);};
 panel.addEventListener('click',event=>{
   const action=event.target.closest('[data-member-action]')?.dataset.memberAction;
   if(action==='saved')actions.saved();
   if(action==='privacy')privacyDialog.showModal();
+  if(action==='preferences') {
+    if(!memberUser){actions.login('맞춤 추천 설정은 로그인 후 저장할 수 있어요.');return;}
+    if(form.hidden){profileDialog.showModal();return;}
+    onboarding.open(profileData);
+  }
   if(action==='activities') {
     if(!memberUser){actions.login('카페 활동 기록은 로그인 후 확인해 주세요.');return;}
     activityDialog.showModal();void refreshActivities();
@@ -106,12 +131,14 @@ async function refreshActivities() {
   catch(error){if(current===generation)activityNotice.textContent=error.message;}
 }
 export function clearMember() {
+  profileData={};actions.profileChanged(null);
   generation++;memberUser=null;renderIdentity();profileDialog.close();activityDialog.close();form.reset();list.replaceChildren();notice.textContent='';activityNotice.textContent='';document.getElementById('memberCounts').textContent='';form.hidden=true;
 }
-export async function loadMember(user) {
+export async function loadMember(user,{onboard=false}={}) {
   clearMember();memberUser=user?.id?user:null;renderIdentity();
   if(!memberUser)return;
   await refreshProfile();
+  if(onboard&&memberUser?.id===user.id&&!form.hidden)onboarding.open(profileData);
 }
 async function refreshProfile() {
   const current=++generation;
@@ -121,13 +148,13 @@ async function refreshProfile() {
     const profile=await api('/api/me/profile');
     if(current!==generation)return;
     for(const key of ['nickname','region','position','skill','bio'])form.elements[key].value=profile[key]||'';
-    renderIdentity(profile);form.hidden=false;notice.textContent=profile.nickname?'':'닉네임을 정하고 나만의 프로필을 완성해 보세요.';
+    acceptProfile(profile);form.hidden=false;notice.textContent=profile.nickname?'':'닉네임을 정하고 나만의 프로필을 완성해 보세요.';
   }catch(error){if(current===generation){notice.textContent=error.message;retry.hidden=false;}}
 }
 document.getElementById('retryProfile').onclick=()=>{if(memberUser)void refreshProfile();};
 form.addEventListener('submit',async event=>{
   event.preventDefault();const current=generation;const button=form.querySelector('button');button.disabled=true;
-  try{const profile=await api('/api/me/profile',Object.fromEntries(new FormData(form)));if(current===generation){renderIdentity(profile);notice.textContent='프로필을 저장했어요. 다른 기기에서도 이어서 사용할 수 있어요.';}}
+  try{const profile=await api('/api/me/profile',Object.fromEntries(new FormData(form)));if(current===generation){acceptProfile(profile);notice.textContent='프로필을 저장했어요. 다른 기기에서도 이어서 사용할 수 있어요.';}}
   catch(error){if(current===generation)notice.textContent=error.message;}
   finally{button.disabled=false;}
 });
