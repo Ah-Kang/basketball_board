@@ -1,7 +1,7 @@
 name: Collect basketball events
 
 on:
-  # Collection runs on the owner's Mac; do not replay stale cloud cookies.
+  # Scheduled collection runs on the owner's Mac. Cloud runs are manual only.
   workflow_dispatch:
 
 permissions:
@@ -29,6 +29,5 @@ jobs:
       - name: Collect and save privately
         run: node scripts/collect-ci.js
         env:
-          CAFE_COOKIES_JSON: ${{ secrets.CAFE_COOKIES_JSON }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}

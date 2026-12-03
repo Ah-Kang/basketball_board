@@ -31,3 +31,5 @@ services:
         value: "true"
       - key: ALLOWED_EMAILS
         sync: false
+      - key: ADMIN_EMAILS
+        sync: false

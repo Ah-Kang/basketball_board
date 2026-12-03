@@ -77,3 +77,8 @@ test("invalid or duplicate signup cannot log in or modify an existing account", 
   assert.equal(result.cookie,undefined);
   assert.equal(requests,1);
 });
+
+test("self signup cannot claim an administrator email", async () => {
+  const auth = createAuth({env:{...env,SELF_SIGNUP_ENABLED:'true',ADMIN_EMAILS:'owner@example.com'},request:async()=>{throw new Error('Must not provision an administrator');}});
+  assert.equal((await auth.signup('OWNER@example.com','password123')).status,403);
+});

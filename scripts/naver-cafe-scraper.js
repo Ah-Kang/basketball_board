@@ -7,7 +7,8 @@ import { isSupabaseConfigured, upsertEventsToSupabase, deletePastEvents } from "
 import { cleanDaumBody, explicitVenue, koreaToday } from "../lib/event-cleanup.js";
 import { accessIssue, reportAccess } from "../lib/session-alerts.js";
 
-const configPath = join(process.cwd(), "config", "cafes.json");
+const localConfigPath = join(process.cwd(), "config", "cafes.json");
+const configPath = existsSync(localConfigPath) ? localConfigPath : join(process.cwd(), "config", "cafes.example.json");
 const dataDir = resolve(process.env.APP_DATA_DIR || join(process.cwd(), "data"));
 const outputPath = join(dataDir, "events.json");
 const debugDir = join(dataDir, "debug");
@@ -23,13 +24,14 @@ let activeBrowser;
 const userDataDir = userId === "default" && existsSync(legacyUserDataDir)
   ? legacyUserDataDir
   : join(sessionRoot, userId);
-const accessMode = process.env.SCRAPER_ACCESS_MODE || (process.argv.includes("--public") ? "public" : "authenticated");
+const accessMode = "public";
 const needsLogin = process.argv.includes("--login");
 const loginOnly = process.argv.includes("--login-only");
 const headless = process.env.SCRAPER_HEADLESS === "true" || process.argv.includes("--headless");
 const nonInteractive = process.env.SCRAPER_NONINTERACTIVE === "true" || process.argv.includes("--non-interactive");
 
 async function main() {
+  if (needsLogin || loginOnly) throw new Error("제목 수집에는 카페 로그인이 필요하지 않습니다. npm run scrape:public을 사용하세요.");
   mkdirSync(dataDir, { recursive: true });
   try {
     const fd = openSync(runLockPath, "wx", 0o600);
@@ -139,7 +141,7 @@ async function main() {
     const rows = result.rows;
     if (result.listOk) scrapedBoardKeys.add(boardKey(board));
     console.log(`- 키워드 매칭 글 ${rows.length}개`);
-    const parsedRows = rows.map((row) => parseCafePost(row, board, { userId, accessMode }));
+    const parsedRows = rows.map((row) => parseTitlePost(row, board)).filter(Boolean);
     collected.push(...parsedRows);
     for (const event of parsedRows) {
       console.log(`  저장 후보: ${event.date} ${event.startTime} ${event.title}`);
@@ -246,87 +248,16 @@ async function collectBoard(page, board) {
     posts = extractNaverPostLinksFromHtml(await page.content(), board);
     console.log(`  HTML fallback 링크 ${posts.length}개`);
   }
-  if (!posts.length && provider === "daum") {
-    posts = extractDaumPostLinksFromHtml(await page.content(), board);
+  if (provider === "daum") {
+    const prefix = new URL(board.url).pathname.replace(/\/$/, "") + "/";
+    posts = dedupePosts([...extractDaumPostLinksFromHtml(await page.content(), board), ...posts])
+      .filter(post => new URL(post.href).pathname.startsWith(prefix));
     console.log(`  Daum HTML fallback 링크 ${posts.length}개`);
   }
   console.log(`- 글 링크 후보 ${posts.length}개`);
-  if (!posts.length) {
-    await saveDebugSnapshot(page, board, "no-post-links");
-  }
-
-  const rows = [];
-  for (const post of posts) {
-    if (!post.title || shouldSkipPost(post, board)) {
-      console.log(`  건너뜀: ${post.title || post.href}`);
-      continue;
-    }
-    if (board.requireTitleKeyword && !matchesKeywords(post.title, board.keywords)) {
-      console.log(`  제목 키워드 불일치로 제외: ${post.title}`);
-      continue;
-    }
-    console.log(`  본문 열기: ${post.title}`);
-    const loaded = await page.goto(post.href, { waitUntil: "domcontentloaded", timeout: 10000 }).then(() => true).catch((error) => {
-      console.log(`  본문 페이지 로딩 실패: ${error.message.split("\n")[0]}`);
-      return false;
-    });
-    if (!loaded) {
-      rows.push({
-        title: post.title,
-        body: "",
-        url: post.href,
-        provider
-      });
-      continue;
-    }
-    await page.waitForTimeout(1800);
-    const accessText = await page.locator("body").innerText().catch(() => "");
-    const issue = accessIssue(accessText);
-    if (issue && accessMode !== "public") {
-      reportAccess(join(dataDir, `session-status-${userId}.json`), boardKey(board), issue);
-      console.log("  로그인 또는 회원 권한 확인 필요: 기존 데이터를 유지합니다.");
-      throw new Error(`${board.name}: 로그인 또는 회원 권한 확인이 필요합니다. DB를 변경하지 않았습니다.`);
-    }
-    const body = await readArticleBodyWithFallback(page, provider, post.href);
-    if (body?.trim() && !isUnreadableBody(body) && accessMode !== "public") {
-      reportAccess(join(dataDir, `session-status-${userId}.json`), boardKey(board), null);
-      await saveAuthCookies(page.context());
-    }
-    if (!body?.trim()) {
-      console.log("  본문을 찾지 못했습니다.");
-      await saveDebugSnapshot(page, board, "no-body");
-    }
-    const fullBody = cleanFullBodyText(body || "");
-    const compactBody = fullBody.replace(/\s+/g, " ").trim();
-    if (isUnreadableBody(compactBody)) {
-      console.log(provider === "daum" ? "  다음카페 목록 정보만 저장" : "  권한 부족/비공개 본문으로 제외");
-      if (provider !== "daum") continue;
-      rows.push({
-        title: post.title,
-        body: "",
-        compactBody: post.title,
-        url: post.href,
-        provider
-      });
-      continue;
-    }
-    if (!matchesKeywords(`${post.title} ${compactBody}`, board.keywords)) {
-      console.log("  본문 키워드 불일치로 제외");
-      continue;
-    }
-    rows.push({
-      title: post.title,
-      body: fullBody,
-      compactBody,
-      url: post.href,
-      provider
-    });
-  }
-
-  return {
-    rows,
-    listOk: posts.length > 0
-  };
+  if (!posts.length) throw new Error("공개 목록을 읽지 못했습니다. 로그인 우회 없이 다음 주기에 재시도합니다.");
+  return { listOk: false, rows: posts.filter(post => !shouldSkipPost(post, board) && matchesKeywords(post.title, board.keywords))
+    .map(post => ({ title: post.title, body: "", url: post.href, provider })) };
 }
 
 function cleanFullBodyText(value) {
@@ -355,7 +286,7 @@ async function collectPostLinks(frame, board, provider) {
     const links = await frame.locator(selector).evaluateAll((items) => (
       items.map((link) => ({
         title: link.textContent?.replace(/\s+/g, " ").trim() || "",
-        href: normalizeCafeUrl(link.href)
+        href: link.href
       }))
     )).catch(() => []);
     console.log(`  선택자 "${selector}" 링크 ${links.length}개`);
@@ -725,6 +656,7 @@ function matchesKeywords(text, keywords = []) {
 
 function shouldSkipPost(post, board) {
   const title = post.title.replace(/\s+/g, " ").trim();
+  if (/필독|이용지침/.test(title)) return true;
   if (/^(내가 쓴 글|글쓰기|게시판|최신글|이미지)$/.test(title)) return true;
   if (/^(댓글수\s*\d+|PC화면)$/.test(title)) return true;
   if (/^공지\s/.test(title) && board.includeNotices !== true) return true;
@@ -769,6 +701,14 @@ export function parseCafePost(row, board, collection = {}) {
     accessMode: collection.accessMode || "authenticated",
     collectedAt: new Date().toISOString()
   };
+}
+
+export function parseTitlePost(row, board) {
+  const title = decodeHtml(row.title).replaceAll("&nbsp;", " ").replace(/[ㅡ～–—]/g,"~").replace(/\bpm\s*/gi,"오후 ").replace(/\bam\s*/gi,"오전 ");
+  const date = inferDate(title) || (/내일/.test(title) ? koreaToday(new Date(Date.now()+86400000)) : /오늘|금일/.test(title) ? koreaToday() : null);
+  if (!date) return null;
+  const event = parseCafePost({ ...row, title, body: "", compactBody: "" }, { ...board, defaultArea:"미정" }, { accessMode:"public" });
+  return { ...event, date, bodyText:"", summary:"", contact:null, sourceCafe:board.provider === "daum" ? "BDR 동아리농구방" : "NSB 농심", level:"확인 필요" };
 }
 
 function boardKey(board) {
@@ -969,6 +909,7 @@ function mergeEvents(existing, collected, boards, scrapedBoardKeys = new Set()) 
 }
 
 function preferRicherEvent(previous, next) {
+  if (next.accessMode === "public") return next;
   if (!previous) return next;
   const previousBody = String(previous.bodyText || "");
   const nextBody = String(next.bodyText || "");

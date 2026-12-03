@@ -5,6 +5,10 @@ import { extname, join, normalize, resolve } from "node:path";
 import { fetchEventsFromSupabase, isSupabaseConfigured } from "./lib/supabase-events.js";
 import { createAuth } from "./lib/auth.js";
 import { createMemberStore } from "./lib/members.js";
+import { createAnalytics } from "./lib/analytics.js";
+import { createGameStore, handleGames } from "./lib/native-games.js";
+const analytics = createAnalytics();
+const games = createGameStore();
 
 const root = resolve(process.cwd());
 const auth = createAuth();
@@ -54,7 +58,7 @@ const server = createServer(async (req, res) => {
     res.setHeader("X-Content-Type-Options", "nosniff");
   }
   if (req.method === "GET" && parsed.pathname === "/api/session") {
-    sendJson(res, { required: auth.required, configured: auth.configured, signupEnabled: auth.signupEnabled, user: auth.user(req) });
+    sendJson(res, { required: false, configured: auth.configured, signupEnabled: auth.signupEnabled, user: auth.user(req) });
     return;
   }
   if (req.method === "POST" && ["/api/login", "/api/signup", "/api/logout"].includes(parsed.pathname)) {
@@ -81,7 +85,13 @@ const server = createServer(async (req, res) => {
     } catch { sendJson(res, { error: "잘못된 요청입니다." }, 400); }
     return;
   }
-  if (parsed.pathname.startsWith("/api/") && auth.required && !auth.user(req)) {
+  if (parsed.pathname.startsWith("/api/analytics") || parsed.pathname === "/api/admin/analytics") {
+    await analytics.handle(req, res, parsed.pathname, auth.user(req), async () => [...await readEvents(), ...await games.list()]); return;
+  }
+  if (parsed.pathname === "/api/games" || parsed.pathname.startsWith("/api/games/") || parsed.pathname === "/api/me/games") {
+    await handleGames(req, res, parsed.pathname, auth.user(req), games); return;
+  }
+  if (parsed.pathname.startsWith("/api/") && parsed.pathname !== "/api/events" && !auth.user(req)) {
     sendJson(res, { error: "로그인이 필요합니다." }, 401); return;
   }
 
@@ -117,7 +127,8 @@ const server = createServer(async (req, res) => {
   }
 
   if (req.method === "GET" && parsed.pathname === "/api/events") {
-    sendJson(res, await readEvents());
+    const events = await readEvents();
+    sendJson(res, events.filter(event => event.accessMode === "public").map(({bodyText, contact, summary, ...event}) => event));
     return;
   }
 

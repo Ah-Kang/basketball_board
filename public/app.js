@@ -1,4 +1,5 @@
 import {loadMember,clearMember,attachActivityActions} from './members.js';
+import {setupGames} from './games.js';
 
 const typeLabels = {
   pickup: "픽업",
@@ -79,6 +80,11 @@ const els = {
 document.body.dataset.mobileTab = "home";
 let sessionReady = false;
 const loginScreen = document.getElementById("loginScreen");
+const guestButton = document.createElement("button");
+guestButton.type = "button"; guestButton.textContent = "로그인 없이 둘러보기";
+loginScreen.append(guestButton);
+guestButton.addEventListener("click", initializeSession);
+let signedIn = false;
 const loginMessage = document.getElementById("loginMessage");
 const loginForm = document.getElementById("loginForm");
 const logoutButton = document.getElementById("logoutButton");
@@ -124,8 +130,11 @@ async function initializeSession() {
   sessionReady = true;
   loginScreen.hidden = true;
   document.getElementById("app").hidden = false;
-  logoutButton.hidden = !session.required;
+  signedIn = Boolean(session.user);
+  logoutButton.hidden = false;
+  logoutButton.textContent = signedIn ? "로그아웃" : "로그인";
   loadMember(session.user);
+  nativeUI.setUser(session.user);
   await loadEvents();
 }
 
@@ -149,10 +158,11 @@ loginForm.addEventListener("submit", async event => {
   finally { submit.disabled = false; signupToggle.disabled = false; }
 });
 logoutButton.addEventListener("click", async () => {
+  if (!signedIn) { requireLogin(); return; }
   try {
     const response = await fetch("/api/logout", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
     if (!response.ok) throw new Error();
-    requireLogin("로그아웃했습니다.");
+    clearMember(); await initializeSession();
   } catch { els.syncStatus.textContent = "로그아웃하지 못했습니다. 다시 시도해 주세요."; }
 });
 
@@ -161,6 +171,7 @@ async function loadEvents() {
   if (response.status === 401) { requireLogin("다시 로그인해 주세요."); return; }
   if (!response.ok) throw new Error("events.json을 불러오지 못했습니다.");
   state.events = await response.json();
+  state.events.push(...await nativeUI.list());
   fillRegionOptions(true);
   els.syncStatus.textContent = `화면 갱신 ${new Date().toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" })}`;
   document.getElementById("todayLabel").textContent = dateLabelFormatter.format(new Date());
@@ -230,6 +241,7 @@ function filteredEvents() {
 }
 
 function getEventRegion(event) {
+  if (event.sourceKind === 'native') return {province:event.province,city:event.city};
   const haystack = [event.area, event.venue, event.title, event.summary, event.bodyText].filter(Boolean).join(" ");
   const area = normalizePlaceToken(event.area);
 
@@ -368,19 +380,27 @@ function renderEventCards(container, events, emptyMessage) {
   }
 
   for (const event of events) {
-    const card = document.createElement("button");
-    card.type = "button";
+    const isNative = event.sourceKind === 'native';
+    const card = document.createElement(isNative ? "button" : "a");
+    if (isNative) card.type = 'button';
+    let source;
+    if (!isNative) {
+      try { source = new URL(event.sourceUrl); } catch { continue; }
+      if (source.protocol !== "https:" || !["cafe.naver.com", "m.cafe.naver.com", "m.cafe.daum.net", "cafe.daum.net"].includes(source.hostname)) continue;
+      card.href = source.href; card.target = "_blank"; card.rel = "noopener noreferrer";
+    }
     card.className = "event-card";
-    card.setAttribute("aria-label", `${event.title} 상세 보기`);
+    card.setAttribute("aria-label", `${event.title} ${isNative ? '상세 및 신청' : '원문보기'}`);
     card.innerHTML = `
-      <div class="card-topline"><span class="type-badge">${escapeHtml(typeLabels[event.type] || event.type)}</span><span class="badge ${event.status === "closed" ? "closed" : ""}">${event.status === "open" ? "모집 중" : "마감"}</span></div>
+      <div class="card-topline"><span class="type-badge">${escapeHtml(typeLabels[event.type] || event.type)}</span><span class="badge ${event.status !== "open" ? "closed" : ""}">${event.status === "open" ? "모집 중" : event.status === "cancelled" ? "경기 취소" : "마감"}</span></div>
       <h3>${escapeHtml(event.title)}</h3>
-      <p class="event-time">${escapeHtml(event.date)} · ${escapeHtml(event.startTime)}–${escapeHtml(event.endTime)}</p>
+      <p class="event-time">${escapeHtml(event.date)} · ${event.startTime === "00:00" && event.endTime === "00:00" ? "시간 확인 필요" : `${escapeHtml(event.startTime)}–${escapeHtml(event.endTime)}`}</p>
       <p class="event-place">${escapeHtml([event.area, event.venue].filter(Boolean).join(" · "))}</p>
-      <div class="card-footer"><span>${formatFee(event.fee)}</span><span>상세 보기 ›</span></div>
+      <div class="card-footer"><span>${escapeHtml(event.sourceCafe || "카페")}${isNative ? ` · ${formatFee(event.fee)}` : ''}</span><span>${isNative ? '상세 및 신청' : '원문보기'} ›</span></div>
     `;
     card.addEventListener("click", () => {
-      openEventDialog(event);
+      window.dispatchEvent(new CustomEvent("game-click", {detail:{eventId:event.id}}));
+      if (isNative) void nativeUI.open(event.id);
     });
     container.append(card);
   }
@@ -554,6 +574,7 @@ function setMobileTab(tabName = "home") {
   window.scrollTo({ top: 0 });
 }
 
+const nativeUI = setupGames({regions:provinceCityMap,onLogin:requireLogin,onChanged:loadEvents});
 initializeSession().catch(() => {
   requireLogin("서버에 연결할 수 없습니다. 잠시 후 새로고침해 주세요.");
 });
