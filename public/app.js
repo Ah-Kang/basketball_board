@@ -466,7 +466,7 @@ function contactSectionHtml(contact) {
 }
 
 function formatFee(fee) {
-  if (!fee) return "비용 미정";
+  if (fee === null || fee === undefined || fee === "") return "비용 미정";
   return `${fee.toLocaleString("ko-KR")}원`;
 }
 
