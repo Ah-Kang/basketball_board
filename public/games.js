@@ -14,9 +14,7 @@ export function setupGames({regions,onLogin,onChanged}) {
   dialog.setAttribute('aria-labelledby','nativeTitle');document.body.append(dialog);
   const management=document.createElement('div');management.className='native-management';
   document.querySelector('.member-panel').prepend(management);
-  const register=document.createElement('button');register.type='button';register.className='native-primary';register.textContent='경기 등록';
-  document.querySelector('.list-header').after(register);
-  const listNotice=document.createElement('p');listNotice.className='native-notice';listNotice.setAttribute('role','status');register.after(listNotice);
+  const listNotice=document.createElement('p');listNotice.className='native-notice';listNotice.setAttribute('role','status');document.querySelector('.filters').after(listNotice);
   function login(id=null) {pendingGame=id;dialog.close();onLogin('경기 등록과 신청은 로그인 후 이용해 주세요.');}
   function shell(title,body) {
     generation++;
@@ -122,7 +120,7 @@ export function setupGames({regions,onLogin,onChanged}) {
       }
     }catch(error){if(user?.id===currentUser&&currentMine===mineGeneration){const p=document.createElement('p');p.textContent=error.message;management.append(p);}}
   }
-  register.onclick=()=>editor();
+  document.querySelectorAll('[data-register]').forEach(button=>{button.onclick=()=>editor();});
   document.querySelector('[data-mobile-tab="profile"]').addEventListener('click',()=>{void refreshMine();});
   return {
     open,

@@ -17,7 +17,7 @@ panel.innerHTML=`<p class="eyebrow">나의 농구 생활</p><h2>내 프로필</h
 document.querySelector('#app main').append(panel);
 const nav=document.createElement('button');
 nav.type='button';nav.dataset.mobileTab='profile';nav.setAttribute('aria-pressed','false');
-nav.innerHTML='<svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></svg><span>내 프로필</span>';
+nav.innerHTML='<i data-lucide="user-round" aria-hidden="true"></i><span>마이</span>';
 document.querySelector('.mobile-tabs').append(nav);
 const form=document.getElementById('memberForm');
 const notice=document.getElementById('memberNotice');

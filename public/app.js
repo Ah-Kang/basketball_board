@@ -1,6 +1,7 @@
 import {loadMember,clearMember,attachActivityActions} from './members.js';
 import {setupGames} from './games.js';
 import {compareEvents} from './event-order.js';
+import {koreaToday, monthCells, weekCells, recommendEvents, groupCourts} from './ui-events.js';
 
 const typeLabels = {
   pickup: "픽업",
@@ -44,9 +45,10 @@ const dateLabelFormatter = new Intl.DateTimeFormat("ko-KR", {
 
 const state = {
   events: [],
-  month: new Date(new Date().getFullYear(), new Date().getMonth(), 1),
-  selectedDate: isoDate(new Date()),
-  calendarExpanded: false,
+  month: new Date(`${koreaToday().slice(0,7)}-01T12:00:00`),
+  selectedDate: koreaToday(),
+  calendarExpanded: true,
+  discovery: 'today',
   tab: "home",
   filters: {
     province: "all",
@@ -59,6 +61,7 @@ const state = {
 const els = {
   monthLabel: document.getElementById("monthLabel"),
   calendar: document.getElementById("calendar"),
+  weekCalendar: document.getElementById("weekCalendar"),
   eventList: document.getElementById("eventList"),
   selectedDate: document.getElementById("selectedDate"),
   provinceFilter: document.getElementById("provinceFilter"),
@@ -71,12 +74,19 @@ const els = {
   calendarPanel: document.querySelector(".calendar-panel"),
   selectedTitle: document.getElementById("selectedTitle"),
   resultCount: document.getElementById("resultCount"),
-  mobileTabs: document.querySelectorAll("[data-mobile-tab]"),
-  typeButtons: document.querySelectorAll("[data-type]"),
+  mobileTabs: document.querySelectorAll(".mobile-tabs [data-mobile-tab]"),
+  typeFilter: document.getElementById("typeFilter"),
   eventDialog: document.getElementById("eventDialog"),
   dialogContent: document.getElementById("dialogContent"),
   dialogClose: document.getElementById("dialogClose")
 };
+
+const icons = () => window.lucide?.createIcons();
+const bookmarks = new Set();
+try {
+  const saved = JSON.parse(localStorage.getItem('basket-saved-events') || '[]');
+  if (Array.isArray(saved)) saved.filter(id=>typeof id==='string').slice(0,500).forEach(id=>bookmarks.add(id));
+} catch { /* Bookmarks remain available in memory when storage is blocked. */ }
 
 document.body.dataset.mobileTab = "home";
 let sessionReady = false;
@@ -107,11 +117,13 @@ function setSignupMode(value) {
 signupToggle.addEventListener("click", () => setSignupMode(!signupMode));
 
 function requireLogin(message = "") {
+  document.querySelectorAll('dialog[open]').forEach(dialog=>dialog.close());
   clearMember();
   sessionReady = false;
   state.events = [];
   els.eventList.replaceChildren();
   els.calendar.replaceChildren();
+  els.weekCalendar.replaceChildren();
   els.dialogContent.replaceChildren();
   closeEventDialog();
   document.getElementById("app").hidden = true;
@@ -174,8 +186,8 @@ async function loadEvents() {
   state.events = await response.json();
   state.events.push(...await nativeUI.list());
   fillRegionOptions(true);
-  els.syncStatus.textContent = `화면 갱신 ${new Date().toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" })}`;
-  document.getElementById("todayLabel").textContent = dateLabelFormatter.format(new Date());
+  els.syncStatus.textContent = `화면 갱신 ${new Date().toLocaleTimeString("ko-KR", { timeZone:'Asia/Seoul', hour: "2-digit", minute: "2-digit" })}`;
+  document.getElementById("todayLabel").textContent = dateLabelFormatter.format(new Date(`${koreaToday()}T12:00:00`));
   render();
 }
 
@@ -185,9 +197,7 @@ function fillRegionOptions(reset = false) {
     els.cityFilter.replaceChildren(new Option("시·구 전체", "all"));
   }
 
-  const regions = state.events.map(getEventRegion);
-  const provinces = [...new Set(regions.map((region) => region.province).filter(Boolean))]
-    .sort((a, b) => provinceOrder.indexOf(a) - provinceOrder.indexOf(b));
+  const provinces = provinceOrder;
 
   for (const province of provinces) {
     if ([...els.provinceFilter.options].some((option) => option.value === province)) continue;
@@ -210,11 +220,11 @@ function fillCityOptions() {
   const currentCity = state.filters.city;
   els.cityFilter.replaceChildren(new Option("시·구 전체", "all"));
 
-  const cities = [...new Set(state.events
+  const cities = [...new Set([...(provinceCityMap[selectedProvince] || []), ...state.events
     .map(getEventRegion)
     .filter((region) => selectedProvince === "all" || region.province === selectedProvince)
     .map((region) => region.city)
-    .filter(Boolean))]
+    .filter(Boolean), ...(currentCity !== 'all' ? [currentCity] : [])])]
     .sort((a, b) => a.localeCompare(b, "ko-KR"));
 
   for (const city of cities) {
@@ -266,18 +276,6 @@ function normalizePlaceToken(value) {
     .trim();
 }
 
-function monthCells(date) {
-  const year = date.getFullYear();
-  const month = date.getMonth();
-  const firstDay = new Date(year, month, 1);
-  const start = new Date(year, month, 1 - firstDay.getDay());
-  return Array.from({ length: 42 }, (_, index) => {
-    const cellDate = new Date(start);
-    cellDate.setDate(start.getDate() + index);
-    return cellDate;
-  });
-}
-
 function isoDate(date) {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, "0");
@@ -291,25 +289,16 @@ function render() {
 
   els.monthLabel.textContent = formatter.format(state.month);
   els.calendar.replaceChildren();
-
-  const selected = new Date(`${state.selectedDate}T00:00:00`);
-  const weekStart = new Date(selected);
-  weekStart.setDate(selected.getDate() - selected.getDay());
-  const cells = state.calendarExpanded ? monthCells(state.month) : Array.from({ length: 7 }, (_, i) => {
-    const date = new Date(weekStart);
-    date.setDate(weekStart.getDate() + i);
-    return date;
-  });
-  els.calendarPanel.classList.toggle("is-expanded", state.calendarExpanded);
-  els.calendarToggle.setAttribute("aria-expanded", String(state.calendarExpanded));
-  els.calendarToggle.innerHTML = state.calendarExpanded ? '주간 날짜로 접기 <span aria-hidden="true">⌃</span>' : '월간 달력 펼치기 <span aria-hidden="true">⌄</span>';
-  els.prevMonth.setAttribute("aria-label", state.calendarExpanded ? "이전 달" : "이전 주");
-  els.nextMonth.setAttribute("aria-label", state.calendarExpanded ? "다음 달" : "다음 주");
+  els.weekCalendar.replaceChildren();
+  const cells = monthCells(state.month);
+  els.calendarPanel.style.setProperty('--month-height',`${cells.length / 7 * 48 - 3}px`);
+  updateCalendarMode();
   els.provinceFilter.dataset.active = String(state.filters.province !== "all");
   els.cityFilter.dataset.active = String(state.filters.city !== "all");
-  for (const button of els.typeButtons) button.setAttribute("aria-pressed", String(button.dataset.type === state.filters.type));
+  els.typeFilter.value = state.filters.type;
+  els.openOnly.checked = state.filters.openOnly;
 
-  for (const date of cells) {
+  for (const [container, dates] of [[els.calendar,cells],[els.weekCalendar,weekCells(state.selectedDate)]]) for (const date of dates) {
     const key = isoDate(date);
     const dayEvents = grouped.get(key) || [];
     const button = document.createElement("button");
@@ -317,10 +306,11 @@ function render() {
     button.className = "day";
     button.classList.toggle("is-muted", date.getMonth() !== state.month.getMonth());
     button.classList.toggle("is-selected", key === state.selectedDate);
-    button.classList.toggle("is-today", key === isoDate(new Date()));
+    button.classList.toggle("is-today", key === koreaToday());
     button.setAttribute("aria-pressed", String(key === state.selectedDate));
-    if (key === isoDate(new Date())) button.setAttribute("aria-current", "date");
-    button.setAttribute("aria-label", `${dateLabelFormatter.format(date)}, 일정 ${dayEvents.length}개`);
+    if (key === koreaToday()) button.setAttribute("aria-current", "date");
+    const kinds = Object.keys(typeLabels).filter(type=>dayEvents.some(event=>event.type===type));
+    button.setAttribute("aria-label", `${dateLabelFormatter.format(date)}, 일정 ${dayEvents.length}개 ${kinds.map(type=>typeLabels[type]).join(', ')}`);
 
     const head = document.createElement("div");
     head.className = "day-number";
@@ -328,8 +318,9 @@ function render() {
     button.append(head);
 
     const count = document.createElement("span");
-    count.className = "count";
-    count.textContent = dayEvents.length ? `${dayEvents.length}개` : "";
+    count.className = "day-dots";
+    count.setAttribute('aria-hidden','true');
+    count.innerHTML = kinds.map(type=>`<b class="event-dot ${type}"></b>`).join('');
     button.append(count);
     button.addEventListener("click", () => {
       state.selectedDate = key;
@@ -337,13 +328,45 @@ function render() {
         state.month = new Date(date.getFullYear(), date.getMonth(), 1);
       }
       render();
-      [...els.calendar.children].find((day) => day.getAttribute("aria-pressed") === "true")?.focus({ preventScroll: true });
+      const activeCalendar = state.calendarExpanded ? els.calendar : els.weekCalendar;
+      [...activeCalendar.children].find((day) => day.getAttribute("aria-pressed") === "true")?.focus({ preventScroll: true });
     });
-    els.calendar.append(button);
+    container.append(button);
   }
 
   renderSelectedDay(events);
+  renderHome(events);
+  const saved = state.events.filter(event=>bookmarks.has(event.id)).sort(compareEvents);
+  document.getElementById('savedCount').textContent = `${saved.length}개`;
+  renderEventCards(document.getElementById('savedList'),saved,'저장한 경기가 없어요. 경기의 북마크를 눌러 관심 경기를 모아보세요.');
+  icons();
 }
+
+function updateCalendarMode() {
+  const compact = !state.calendarExpanded;
+  els.calendarPanel.classList.toggle('is-compact',compact);
+  els.calendarToggle.setAttribute('aria-expanded',String(!compact));
+  els.calendarToggle.setAttribute('aria-label','월간 달력 펼치기');
+  for (const [id,hidden] of [['monthDates',compact],['weekDates',!compact]]) {
+    const node = document.getElementById(id);
+    node.inert = hidden;
+    node.setAttribute('aria-hidden',String(hidden));
+  }
+  els.prevMonth.setAttribute('aria-label',compact?'이전 주':'이전 달');
+  els.nextMonth.setAttribute('aria-label',compact?'다음 주':'다음 달');
+}
+
+let scrollQueued = false;
+window.addEventListener('scroll',()=>{
+  if (state.tab !== 'events' || scrollQueued) return;
+  scrollQueued = true;
+  requestAnimationFrame(()=>{
+    scrollQueued = false;
+    if (state.tab !== 'events') return;
+    const expanded = window.scrollY < 8 ? true : window.scrollY > 90 ? false : state.calendarExpanded;
+    if (expanded !== state.calendarExpanded) { state.calendarExpanded = expanded; updateCalendarMode(); }
+  });
+},{passive:true});
 
 function groupByDate(events) {
   const grouped = new Map();
@@ -356,15 +379,14 @@ function groupByDate(events) {
 }
 
 function renderSelectedDay(events) {
-  const isHome = state.tab === "home";
   const targetDate = new Date(`${state.selectedDate}T00:00:00`);
   const targetKey = isoDate(targetDate);
   const dayEvents = events
-    .filter((event) => isHome ? event.date >= isoDate(new Date()) : event.date === targetKey)
+    .filter((event) => event.date === targetKey)
     .sort(compareEvents);
 
-  els.selectedTitle.textContent = isHome ? "참여할 수 있는 경기" : "선택한 날의 경기";
-  els.selectedDate.textContent = isHome ? "오늘부터" : dateLabelFormatter.format(targetDate);
+  els.selectedTitle.textContent = targetKey === koreaToday() ? "오늘 갈 수 있는 게임" : "선택한 날의 경기";
+  els.selectedDate.textContent = dateLabelFormatter.format(targetDate);
   els.resultCount.textContent = `${dayEvents.length}개`;
   renderEventCards(els.eventList, dayEvents, "조건에 맞는 경기가 없어요. 날짜나 지역 필터를 바꿔보세요.");
 }
@@ -391,21 +413,107 @@ function renderEventCards(container, events, emptyMessage) {
       card.href = source.href; card.target = "_blank"; card.rel = "noopener noreferrer";
     }
     card.className = "event-card";
+    const kind = Object.hasOwn(typeLabels,event.type) ? event.type : 'pickup';
     card.setAttribute("aria-label", `${event.title} ${isNative ? '상세 및 신청' : '원문보기'}`);
     card.innerHTML = `
-      <div class="card-topline"><span class="type-badge">${escapeHtml(typeLabels[event.type] || event.type)}</span><span class="badge ${event.status !== "open" ? "closed" : ""}">${event.status === "open" ? "모집 중" : event.status === "cancelled" ? "경기 취소" : "마감"}</span></div>
+      <div class="card-topline"><span class="type-badge ${kind}"><b class="event-dot ${kind}" aria-hidden="true"></b>${escapeHtml(typeLabels[event.type] || event.type)}</span><span class="event-start">${escapeHtml(event.startTime && event.startTime !== '00:00' ? event.startTime : '시간 확인')}<small class="event-day">${event.date === koreaToday() ? '오늘' : escapeHtml(event.date?.slice(5).replace('-','.'))}</small></span></div>
       <h3>${escapeHtml(event.title)}</h3>
       <p class="event-time">${escapeHtml(event.date)} · ${event.startTime === "00:00" && event.endTime === "00:00" ? "시간 확인 필요" : `${escapeHtml(event.startTime)}–${escapeHtml(event.endTime)}`}</p>
       <p class="event-place">${escapeHtml([event.area, event.venue].filter(Boolean).join(" · "))}</p>
-      <div class="card-footer"><span>${escapeHtml(event.sourceCafe || "카페")}${isNative ? ` · ${formatFee(event.fee)}` : ''}</span><span>${isNative ? '상세 및 신청' : '원문보기'} ›</span></div>
+      <div class="card-footer"><span>${isNative ? formatFee(event.fee) : '원문에서 확인'}</span><span class="badge ${event.status !== 'open' ? 'closed' : ''}">${event.status === 'open' ? '모집 중' : event.status === 'cancelled' ? '경기 취소' : '마감'}</span></div>
     `;
     card.addEventListener("click", () => {
       window.dispatchEvent(new CustomEvent("game-click", {detail:{eventId:event.id}}));
       if (isNative) void nativeUI.open(event.id);
     });
-    container.append(card);
+    const shell = document.createElement('article');
+    shell.className = 'event-shell';
+    const save = document.createElement('button');
+    save.type = 'button'; save.className = 'bookmark-button'; save.dataset.bookmark = event.id;
+    save.setAttribute('aria-label',`${event.title} 관심 저장`);
+    save.setAttribute('aria-pressed',String(bookmarks.has(event.id)));
+    save.innerHTML = '<i data-lucide="bookmark" aria-hidden="true"></i>';
+    save.addEventListener('click',()=>{
+      if (bookmarks.has(event.id)) bookmarks.delete(event.id);
+      else { if (bookmarks.size >= 500) bookmarks.delete(bookmarks.values().next().value); bookmarks.add(event.id); }
+      try { localStorage.setItem('basket-saved-events',JSON.stringify([...bookmarks])); } catch { /* Keep the in-memory bookmark. */ }
+      render();
+      document.querySelectorAll('[data-bookmark]').forEach(button=>button.setAttribute('aria-pressed',String(bookmarks.has(button.dataset.bookmark))));
+      [...container.querySelectorAll('[data-bookmark]')].find(button=>button.dataset.bookmark===event.id)?.focus({preventScroll:true});
+    });
+    shell.append(card,save); container.append(shell);
   }
 }
+
+function regionalEvents() {
+  return state.events.filter(event=>{
+    const region = getEventRegion(event);
+    return (state.filters.province === 'all' || region.province === state.filters.province)
+      && (state.filters.city === 'all' || region.city === state.filters.city);
+  });
+}
+
+function currentCourts() {
+  return groupCourts(regionalEvents().map(event=>({...event,...getEventRegion(event)})));
+}
+
+function renderHome() {
+  const region = [state.filters.province === 'all' ? '전국' : state.filters.province,state.filters.city === 'all' ? '전체' : state.filters.city].join(' ');
+  document.querySelector('#homeRegion span').textContent = region;
+  const titles = {today:'오늘의 추천 경기',weekend:'주말에 함께 뛰어요',beginner:'가볍게 시작하는 농구'};
+  const reasons = {today:'오늘 저녁 · 시작 전 경기',weekend:'이번 토요일과 일요일',beginner:'초급 참여 가능으로 안내된 경기'};
+  document.getElementById('recommendTitle').textContent = titles[state.discovery];
+  document.getElementById('recommendReason').textContent = `${region} · ${reasons[state.discovery]}`;
+  document.querySelectorAll('[data-discovery]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.discovery===state.discovery)));
+  const recommended = recommendEvents(regionalEvents(),state.discovery).sort(compareEvents).slice(0,3);
+  renderEventCards(document.getElementById('recommendations'),recommended,'조건에 맞는 추천 경기가 없어요. 다른 지역이나 날짜의 일정을 확인해보세요.');
+  renderCourts(document.getElementById('courtList'),currentCourts().slice(0,2));
+}
+
+function renderCourts(container,courts) {
+  container.replaceChildren();
+  if (!courts.length) { const empty=document.createElement('p'); empty.className='empty-state'; empty.textContent='예정된 경기의 장소가 확인되면 여기에 모아드릴게요.'; container.append(empty); return; }
+  for (const court of courts) {
+    const button = document.createElement('button'); button.type='button'; button.className='court-tile';
+    const image = /야외|공원/.test(court.venue) ? 'outdoor' : 'indoor';
+    button.innerHTML=`<div class="court-photo"><img src="/assets/court-${image}.jpg" alt="농구 코트 예시 사진" loading="lazy" width="400" height="280"><span>예시 이미지</span></div><h3>${escapeHtml(court.venue)}</h3><p>${escapeHtml(court.area || '지역 확인 필요')} · 예정 경기 ${court.events.length}개</p>`;
+    button.addEventListener('click',()=>{
+      openDiscovery(court.venue);
+      const content=document.getElementById('discoveryContent');
+      const description=document.createElement('p');description.className='section-description';description.textContent=[court.area,'경기 글에 안내된 장소입니다. 주소와 시설은 원문에서 확인해주세요.'].filter(Boolean).join(' · ');content.append(description);
+      const list=document.createElement('div');list.className='event-list';content.append(list);
+      renderEventCards(list,court.events.sort(compareEvents),'예정된 경기가 없습니다.');icons();
+    });
+    container.append(button);
+  }
+}
+
+function openDiscovery(title) {
+  document.getElementById('discoveryTitle').textContent=title;
+  document.getElementById('discoveryContent').replaceChildren();
+  document.getElementById('discoveryContent').className='';
+  const dialog=document.getElementById('discoveryDialog');
+  if (!dialog.open) dialog.showModal();
+}
+
+document.getElementById('allCourts').addEventListener('click',()=>{
+  openDiscovery('경기가 열리는 코트');
+  const container=document.getElementById('discoveryContent');container.className='court-list';
+  renderCourts(container,currentCourts());icons();
+});
+document.getElementById('searchButton').addEventListener('click',()=>{
+  openDiscovery('경기와 농구장 검색');
+  const container=document.getElementById('discoveryContent');container.className='';
+  const input=document.createElement('input');input.type='search';input.className='search-input';input.placeholder='경기, 지역, 농구장 검색';input.setAttribute('aria-label','경기, 지역, 농구장 검색');
+  const results=document.createElement('div');results.className='event-list';results.setAttribute('aria-live','polite');container.append(input,results);
+  input.addEventListener('input',()=>{
+    const query=input.value.trim().toLocaleLowerCase();
+    const events=query?state.events.filter(event=>event.date>=koreaToday()&&[event.title,event.venue,event.area].join(' ').toLocaleLowerCase().includes(query)).sort(compareEvents):[];
+    renderEventCards(results,events,query?'검색 결과가 없어요.':'경기 이름이나 지역을 입력해주세요.');icons();
+  });
+  input.focus();
+});
+document.querySelectorAll('[data-discovery]').forEach(button=>button.addEventListener('click',()=>{state.discovery=button.dataset.discovery;renderHome();icons();}));
 
 function openEventDialog(event) {
   const bodyText = event.bodyText || event.summary || "수집된 본문 내용이 없습니다.";
@@ -499,21 +607,29 @@ function moveDate(direction) {
 els.prevMonth.addEventListener("click", () => moveDate(-1));
 els.nextMonth.addEventListener("click", () => moveDate(1));
 els.calendarToggle.addEventListener("click", () => {
-  state.calendarExpanded = !state.calendarExpanded;
-  render();
+  state.calendarExpanded = true;
+  updateCalendarMode();
+  window.scrollTo({top:0,behavior:'instant'});
 });
 document.getElementById("goToday").addEventListener("click", () => {
-  const today = new Date();
-  state.selectedDate = isoDate(today);
+  const today = new Date(`${koreaToday()}T12:00:00`);
+  state.selectedDate = koreaToday();
   state.month = new Date(today.getFullYear(), today.getMonth(), 1);
+  state.calendarExpanded = true;
   render();
+  window.scrollTo({top:0,behavior:'instant'});
 });
-document.getElementById("browseSchedule").addEventListener("click", () => setMobileTab("events"));
+document.getElementById("browseSchedule").addEventListener("click", () => {
+  const first=recommendEvents(regionalEvents(),state.discovery).sort(compareEvents)[0];
+  state.selectedDate=first?.date || koreaToday();state.month=new Date(`${state.selectedDate.slice(0,7)}-01T12:00:00`);
+  state.filters.type='all';setMobileTab('events');
+});
 document.getElementById("resetFilters").addEventListener("click", () => {
   state.filters = {province: "all", city: "all", type: "all", openOnly: true};
   els.openOnly.checked = true;
   fillRegionOptions(true);
   render();
+  openFilters();
 });
 
 els.provinceFilter.addEventListener("change", (event) => {
@@ -528,15 +644,34 @@ els.cityFilter.addEventListener("change", (event) => {
   render();
 });
 
-for (const button of els.typeButtons) button.addEventListener("click", () => {
-  state.filters.type = button.dataset.type;
+els.typeFilter.addEventListener("change", () => {
+  state.filters.type = els.typeFilter.value;
   render();
 });
 
-els.openOnly.addEventListener("change", (event) => {
-  state.filters.openOnly = event.target.checked;
-  render();
+const filterDialog=document.getElementById('filterDialog');
+const filterForm=document.getElementById('filterForm');
+function filterCities(value=state.filters.city) {
+  const province=filterForm.elements.province.value;
+  const cities=[...new Set([...(provinceCityMap[province]||[]),...state.events.map(getEventRegion).filter(region=>province==='all'||region.province===province).map(region=>region.city).filter(Boolean)])].sort((a,b)=>a.localeCompare(b,'ko'));
+  filterForm.elements.city.replaceChildren(new Option('전체','all'),...cities.map(city=>new Option(city,city)));
+  filterForm.elements.city.value=cities.includes(value)?value:'all';
+}
+function openFilters() {
+  filterForm.elements.province.replaceChildren(new Option('전체','all'),...provinceOrder.map(province=>new Option(province,province)));
+  filterForm.elements.province.value=state.filters.province;filterCities();
+  filterForm.elements.type.value=state.filters.type;els.openOnly.checked=state.filters.openOnly;
+  if(!filterDialog.open)filterDialog.showModal();
+}
+document.getElementById('homeRegion').addEventListener('click',openFilters);
+document.getElementById('filterButton').addEventListener('click',openFilters);
+filterForm.elements.province.addEventListener('change',()=>filterCities('all'));
+filterForm.addEventListener('submit',event=>{
+  event.preventDefault();state.filters={province:filterForm.elements.province.value,city:filterForm.elements.city.value,type:filterForm.elements.type.value,openOnly:els.openOnly.checked};
+  fillRegionOptions(true);render();filterDialog.close();
 });
+document.querySelectorAll('[data-close-dialog]').forEach(button=>button.addEventListener('click',()=>button.closest('dialog').close()));
+for(const dialog of [filterDialog,document.getElementById('discoveryDialog')])dialog.addEventListener('click',event=>{if(event.target===dialog)dialog.close();});
 
 for (const tab of els.mobileTabs) {
   tab.addEventListener("click", () => {
@@ -567,15 +702,19 @@ function closeEventDialog() {
 function setMobileTab(tabName = "home") {
   state.tab = tabName;
   document.body.dataset.mobileTab = tabName;
+  for (const [selector,tab] of [['.home-view','home'],['.schedule-view','events'],['.saved-view','saved'],['.member-panel','profile']]) document.querySelector(selector).hidden=tabName!==tab;
+  state.calendarExpanded = true;
   for (const tab of els.mobileTabs) {
     tab.classList.toggle("is-active", tab.dataset.mobileTab === tabName);
     tab.setAttribute("aria-pressed", String(tab.dataset.mobileTab === tabName));
   }
   render();
-  window.scrollTo({ top: 0 });
+  window.scrollTo({ top: 0, behavior:'instant' });
 }
 
 const nativeUI = setupGames({regions:provinceCityMap,onLogin:requireLogin,onChanged:loadEvents});
+document.querySelector('.member-panel').hidden=true;
+icons();
 initializeSession().catch(() => {
   requireLogin("서버에 연결할 수 없습니다. 잠시 후 새로고침해 주세요.");
 });

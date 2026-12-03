@@ -2,7 +2,7 @@ let enabled = false, recentInput = Date.now(), lastTick = Date.now(), pending = 
 const box = document.createElement('aside');box.className='analytics-consent';
 box.innerHTML='<span>선택적 이용 분석: 클릭한 경기와 활성 이용 시간을 30일간 저장합니다. 이름·이메일·IP는 분석 DB에 저장하지 않습니다.</span><button data-choice="yes">동의</button><button data-choice="no">거절</button>';
 document.body.append(box);
-const settings=document.createElement('button');settings.textContent='이용 분석 설정';settings.className='analytics-settings';document.body.append(settings);
+const settings=document.createElement('button');settings.textContent='이용 분석 설정';settings.className='analytics-settings';(document.querySelector('.member-panel')||document.body).append(settings);
 settings.onclick=()=>{box.hidden=false;};
 const preference=()=>{try{return localStorage.getItem('usage-consent');}catch{return 'no';}};
 async function consent(accepted) {
