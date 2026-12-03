@@ -1,7 +1,7 @@
 name: Collect basketball events
 
 on:
-  # Scheduled collection runs on the owner's Mac. Cloud runs are manual only.
+  # Scheduled collection runs on Cloudflare. This fallback is manual only.
   workflow_dispatch:
 
 permissions:

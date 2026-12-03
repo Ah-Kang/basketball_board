@@ -4,6 +4,8 @@
 
 현재 웹 주소: https://basketball-cafe-board.asdfuffu.workers.dev
 
+운영 기준 코드는 GitHub `main`에서 관리한다. UI/UX 변경은 `codex/uiux-refresh` 등 별도 작업 브랜치에서 검증한 뒤 통합한다. Cloudflare는 CLI로 직접 배포하므로 GitHub push만으로 운영 화면이 바뀌지는 않는다. `render.yaml`의 자동 배포는 `off`로 설정했으며, 기존 Render 서비스 삭제나 대시보드 설정 적용 여부는 별도로 확인한다.
+
 검증 기록 (한국 시간 2026-12-03 14:22): BDR 14:15/14:20, NSB 교류전 14:16/14:21, NSB 게스트 14:17/14:22의 연속 예약 실행이 성공했다. 마지막 주기에서 18/17/18개 유효 일정을 저장했고 Supabase의 Cloudflare 저장 행 및 앱 응답을 대조했다. 지난 카페 일정은 0개였다. Mac LaunchAgent는 disable 및 bootout 완료했다. 실제 앱에서 회원가입/로그인 유지/경기 등록/신청/승인/취소/로그아웃을 검증한 뒤 테스트 계정과 경기/신청을 제거했다. 자동 테스트 39개가 통과했다.
 
 - 웹 정적 파일과 API는 Cloudflare Workers에서 제공한다. Render를 경유하지 않는다.
