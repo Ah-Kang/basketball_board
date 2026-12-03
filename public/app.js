@@ -1,7 +1,7 @@
 import {loadMember,clearMember,attachActivityActions,setupMemberActions} from './members.js';
 import {setupGames} from './games.js';
 import {compareEvents} from './event-order.js';
-import {koreaToday, monthCells, weekCells, recommendEvents, groupCourts, eventSourceLabel} from './ui-events.js';
+import {koreaToday, monthCells, weekCells, recommendEvents, groupCourts, eventSourceLabel, eventStartLabel, eventTimeLabel} from './ui-events.js';
 import {personalizedEvents} from './preferences.js';
 
 const typeLabels = {
@@ -435,9 +435,9 @@ function renderEventCards(container, events, emptyMessage) {
     const kind = Object.hasOwn(typeLabels,event.type) ? event.type : 'pickup';
     card.setAttribute("aria-label", `${event.title} ${isNative ? '상세 및 신청' : '원문보기'}`);
     card.innerHTML = `
-      <div class="card-topline"><span class="type-badge ${kind}"><b class="event-dot ${kind}" aria-hidden="true"></b>${escapeHtml(typeLabels[event.type] || event.type)}</span><span class="event-start">${escapeHtml(event.startTime && event.startTime !== '00:00' ? event.startTime : '시간 확인')}<small class="event-day">${event.date === koreaToday() ? '오늘' : escapeHtml(event.date?.slice(5).replace('-','.'))}</small></span></div>
+      <div class="card-topline"><span class="type-badge ${kind}"><b class="event-dot ${kind}" aria-hidden="true"></b>${escapeHtml(typeLabels[event.type] || event.type)}</span><span class="event-start">${escapeHtml(eventStartLabel(event))}<small class="event-day">${event.date === koreaToday() ? '오늘' : escapeHtml(event.date?.slice(5).replace('-','.'))}</small></span></div>
       <h3>${escapeHtml(event.title)}</h3>
-      <p class="event-time">${escapeHtml(event.date)} · ${event.startTime === "00:00" && event.endTime === "00:00" ? "시간 확인 필요" : `${escapeHtml(event.startTime)}–${escapeHtml(event.endTime)}`}</p>
+      <p class="event-time">${escapeHtml(event.date)} · ${escapeHtml(eventTimeLabel(event))}</p>
       <p class="event-place">${escapeHtml([event.area, event.venue].filter(Boolean).join(" · "))}</p>
       <div class="card-footer"><span class="card-origin">${isNative ? formatFee(event.fee) : `원문에서 확인<span class="card-source">${escapeHtml(eventSourceLabel(event))}</span>`}</span><span class="badge ${event.status !== 'open' ? 'closed' : ''}">${event.status === 'open' ? '모집 중' : event.status === 'cancelled' ? '경기 취소' : '마감'}</span></div>
     `;
@@ -559,7 +559,7 @@ function openEventDialog(event) {
     <dl class="dialog-meta">
       <div><dt>종류</dt><dd>${escapeHtml(typeLabels[event.type] || event.type)}</dd></div>
       <div><dt>날짜</dt><dd>${escapeHtml(event.date)}</dd></div>
-      <div><dt>시간</dt><dd>${escapeHtml(event.startTime)}-${escapeHtml(event.endTime)}</dd></div>
+      <div><dt>시간</dt><dd>${escapeHtml(eventTimeLabel(event))}</dd></div>
       <div><dt>지역</dt><dd>${escapeHtml(event.area)}</dd></div>
       <div><dt>장소</dt><dd>${escapeHtml(event.venue)}</dd></div>
       <div><dt>레벨</dt><dd>${escapeHtml(event.level)}</dd></div>

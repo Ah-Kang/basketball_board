@@ -6,6 +6,15 @@ export function eventSourceLabel(event) {
   return name||'카페';
 }
 
+export function eventStartLabel(event) {
+  return !event.startTime || (event.startTime === '00:00' && event.endTime === '00:00') ? '시간 확인' : event.startTime;
+}
+
+export function eventTimeLabel(event) {
+  if (eventStartLabel(event) === '시간 확인') return '시간 확인 필요';
+  return event.endTime ? `${event.startTime}–${event.endTime}` : `${event.startTime} 시작 · 종료 시간 미정`;
+}
+
 export function koreaToday(now = new Date()) {
   return new Intl.DateTimeFormat('en-CA', {timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'}).format(now);
 }
