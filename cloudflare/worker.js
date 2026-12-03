@@ -5,6 +5,7 @@ import { createGameStore, handleGames } from '../lib/native-games.js';
 import { sessionStore, consumeRate } from './state.js';
 import { eventStore } from './events.js';
 import { collectScheduled } from './collector.js';
+import { collectorStatus } from '../lib/collector-status.js';
 
 const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' } });
 
@@ -77,7 +78,7 @@ export async function handleRequest(request, env) {
     if (path === '/api/collector') {
       if (!isAdmin(user, env)) return json({ error: '관리자만 접근할 수 있습니다.' }, 403);
       if (req.method !== 'GET') return json({}, 405);
-      return json({ enabled: true, platform: 'cloudflare', intervalMs: 300000, boards: (await env.STATE.prepare('SELECT * FROM collector_reports ORDER BY board').all()).results });
+      return json(collectorStatus((await env.STATE.prepare('SELECT * FROM collector_reports ORDER BY board').all()).results));
     }
     if (!user) return json({ error: '로그인해 주세요.' }, 401);
     if (['/api/me/profile', '/api/me/activities'].includes(path)) {

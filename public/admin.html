@@ -1,1 +1,30 @@
-<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>바스켓 관리자</title><link rel="stylesheet" href="/admin.css"><main><header><h1>이용 분석</h1><a href="/">앱으로</a><button id="refresh">새로고침</button></header><p>최근 30일 · 분석 동의 방문 세션 기준 · 한국 시간</p><p id="status" role="status"></p><section id="metrics"></section><h2>많이 본 경기</h2><div class="table-wrap"><table><thead><tr><th>경기</th><th>클릭</th></tr></thead><tbody id="top"></tbody></table></div><h2>일별 이용</h2><table><thead><tr><th>날짜</th><th>클릭</th><th>활성 시간(분)</th></tr></thead><tbody id="daily"></tbody></table></main><script src="/admin.js" type="module"></script></html>
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>바스켓 관리자</title>
+  <link rel="stylesheet" href="/admin.css">
+</head>
+<body>
+<main>
+  <header><h1>바스켓 관리자</h1><a href="/">앱으로</a><button id="refresh" type="button">새로고침</button></header>
+  <section aria-labelledby="collector-title">
+    <div class="section-heading"><h2 id="collector-title">수집 현황</h2><p>5분 간격 수집 · 한국 시간</p></div>
+    <div id="collector-summary" class="collector-summary" role="status" aria-live="polite" data-state="pending">수집 상태 확인 중</div>
+    <p id="collector-checked" class="muted">자동 확인 30초 간격</p>
+    <div id="collector-boards" class="collector-grid"></div>
+  </section>
+  <section aria-labelledby="analytics-title">
+    <div class="section-heading"><h2 id="analytics-title">이용 분석</h2><p>최근 30일 · 분석 동의 방문 세션</p></div>
+    <p id="status" role="status"></p>
+    <div id="metrics"></div>
+    <h3>많이 본 경기</h3>
+    <div class="table-wrap"><table><thead><tr><th>경기</th><th>클릭</th></tr></thead><tbody id="top"></tbody></table></div>
+    <h3>일별 이용</h3>
+    <div class="table-wrap"><table><thead><tr><th>날짜</th><th>클릭</th><th>활성 시간(분)</th></tr></thead><tbody id="daily"></tbody></table></div>
+  </section>
+</main>
+<script src="/admin.js" type="module"></script>
+</body>
+</html>

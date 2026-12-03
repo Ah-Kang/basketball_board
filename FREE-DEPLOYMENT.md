@@ -13,6 +13,7 @@
 - 기존 계정, 경기, 신청, 프로필, 분석 데이터는 Supabase에 유지한다. 로그인 세션과 분석 동의 상태, 수집 실행 기록만 Cloudflare D1 `basketball-board-state`에 저장한다. 로그인 쿠키는 HttpOnly/Secure이며 D1에는 원본 토큰 대신 해시를 저장한다. 만료된 상태는 주기적으로 정리한다.
 - `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `ADMIN_EMAILS`는 Worker Secrets로만 등록한다. `.env`, `.dev.vars`, `.wrangler` 및 인증 정보를 Git에 넣지 않는다.
 - 확인된 관리자 계정으로 로그인한 뒤 `/api/collector`에서 게시판별 `attempted_at`, `succeeded_at`, `ok`, 저장 개수를 볼 수 있다. `ok=0`이면 마지막 성공 시각이 있더라도 최근 수집은 실패한 것이다. 날짜를 알 수 없는 제목은 제외된다.
+- `/admin.html` 상단에서 BDR, NSB 교류전, NSB 게스트의 마지막 시도/성공 시각과 제목/저장 일정 수를 확인한다. 화면이 보이는 동안 30초마다 갱신하며, 최근 수집 실패는 빨간색, 12분 이상 정상 갱신이 없으면 갱신 지연으로 표시한다. 기록 없음과 조회 장애도 정상 상태와 구분한다. 일정 0개 자체는 실패가 아니다. 화면을 닫았을 때 보내는 푸시/문자/이메일 알림은 아직 없다.
 - 예약 설정 전파에는 최대 15분이 걸릴 수 있다. 설정 등록 성공만으로 수집 검증이 끝난 것은 아니다. D1 실행 기록과 Supabase `collected_by_user_id=cloudflare`, `collected_at`을 함께 확인한다.
 
 ### 배포 및 확인

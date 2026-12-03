@@ -15,7 +15,7 @@
     "cloudflare:dev": "wrangler dev --test-scheduled",
     "cloudflare:deploy": "wrangler deploy",
     "cloudflare:migrate": "wrangler d1 migrations apply basketball-board-state --remote",
-    "test:cloudflare": "node --test scripts/cloudflare.test.js scripts/cloudflare-runtime.test.js"
+    "test:cloudflare": "node --test scripts/cloudflare.test.js scripts/cloudflare-runtime.test.js scripts/collector-status.test.js"
   },
   "optionalDependencies": {
     "playwright": "^1.54.0"

@@ -120,3 +120,21 @@ test('Worker routes serve assets, guard writes and admin access without a runnin
   assert.equal((await handleRequest(new Request('https://app.test/api/collector'), env)).status, 403);
   assert.equal((await handleRequest(new Request('https://app.test/api/login', { method: 'POST', body: '{}' }), env)).status, 403);
 });
+
+test('collector status is readable only by an authenticated administrator', async () => {
+  const db = database();
+  const env = { ...baseEnv, STATE: db };
+  const store = sessionStore(db, 'auth');
+  await store.set('admin-test', { userId: randomUUID(), email: 'admin@test.com', expires: Date.now() + 60000 });
+  await store.set('member-test', { userId: randomUUID(), email: 'member@test.com', expires: Date.now() + 60000 });
+  const request = (token, method = 'GET') => new Request('https://app.test/api/collector', { method, headers: { cookie: `__Host-basketball_session=${token}` } });
+  assert.equal((await handleRequest(request('member-test'), env)).status, 403);
+  assert.equal((await handleRequest(request('forged'), env)).status, 403);
+  assert.equal((await handleRequest(request('admin-test', 'POST'), env)).status, 405);
+  const response = await handleRequest(request('admin-test'), env);
+  assert.equal(response.status, 200);
+  const report = await response.json();
+  assert.equal(report.boards.length, 3);
+  assert.ok(report.boards.every(board => board.state === 'pending'));
+  assert.ok(report.checkedAt);
+});
